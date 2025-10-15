@@ -9,3 +9,7 @@ __pycache__
 
 .python-version
 *.pyenv-be/*
+
+# Ignore generated output and log files
+outputs/
+logs/*

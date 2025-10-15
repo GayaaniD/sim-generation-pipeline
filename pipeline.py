@@ -210,6 +210,7 @@ class SimulationPipeline:
                 "test_data": refinement_result["final_test_data"]["test_data"],
                 "quality_metrics": refinement_result["final_evaluation"]["overall_quality_summary"],
                 "ready_for_production": refinement_result["final_evaluation"]["overall_quality_summary"]["overall_pipeline_status"]["both_components_ready"],
+                "iterations_completed": refinement_result["iterations_completed"],
                 "creation_timestamp": datetime.now().isoformat()
             }
             
@@ -344,7 +345,7 @@ def main():
     pipeline = SimulationPipeline()
     results = pipeline.create_simulation(
         scenario_details=scenario,
-        scenario_name="FundMetric_Full_Cycle_Sales"
+        scenario_name="fintech_outbound_sales"
     )
     
     pipeline.print_summary(results)
