@@ -1,18 +1,19 @@
 """FastAPI application exposing the simulation pipeline with structured routing."""
-
-from __future__ import annotations
 import logging
-
 import uvicorn
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette import status
+from sim_router import router as simulations_router, runtime_error_handler
 
-from sim_router import router as simulations_router
-from sim_router import runtime_error_handler
-
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    handlers=[logging.StreamHandler()]
+)
 logger = logging.getLogger("auto_sim_api")
+logger.info("Logging initialized")
 
 # Initialize FastAPI application
 app = FastAPI(

@@ -6,6 +6,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from pipeline import SimulationPipeline
+import time
+import logging
+
+logger = logging.getLogger(__name__)
 
 class SimulationRequest(BaseModel):
     """JSON payload for text-based simulation requests."""
@@ -41,7 +45,6 @@ class SimulationResponse(BaseModel):
         ..., description="Additional metadata from the pipeline execution."
     )
 
-
 router = APIRouter(prefix="/generate-sim", tags=["Generate Simulations"])
 _pipeline = SimulationPipeline()
 
@@ -52,44 +55,31 @@ async def _run_pipeline(scenario_details: str, scenario_name: Optional[str]) -> 
         _pipeline.create_simulation, scenario_details, scenario_name
     )
 
-def _build_response(results: Dict[str, Any]) -> SimulationResponse:
-    if not results.get("pipeline_success", False):
+@router.post("",response_model=SimulationResponse,summary="Create a simulation from scenario detail given as text",)
+async def create_simulation_from_text(payload: SimulationRequest) -> SimulationResponse:
+    """Run the simulation pipeline using scenario details provided as plain text."""
+    logger.info(f"Simulation request received: {payload.scenario_name}")
+    start_time = time.perf_counter()
+    results = await _run_pipeline(payload.scenario_details, payload.scenario_name)
+    duration = time.perf_counter() - start_time
+    logger.info(f"[Latency] Simulation generation took {duration:.2f} seconds")
+
+    if not results.get("pipeline_success"):
         raise HTTPException(status_code=500, detail=results.get("errors", []))
 
-    final_sim = results.get("final_simulation") or {}
-
-    if not final_sim:
-        raise HTTPException(
-            status_code=500, detail="Pipeline completed without returning a final simulation."
-        )
-
-    response_payload = SimulationResponse(
-        simulation_id=final_sim.get("simulation_id", results.get("scenario_name", "")),
+    final_sim = results["final_simulation"]
+    return SimulationResponse(
+        simulation_id=final_sim.get("simulation_id", payload.scenario_name or ""),
         actor_prompt=final_sim.get("actor_prompt", ""),
         critic_prompt=final_sim.get("critic_prompt", ""),
         test_data=final_sim.get("test_data", []),
         final_evaluation_socre=final_sim.get("quality_metrics", {}),
         iterations_completed=final_sim.get("iterations_completed", 0),
         ready_for_production=final_sim.get("ready_for_production", False),
-        metadata={
-            "creation_timestamp": final_sim.get("creation_timestamp"),
-            "pipeline_workflow": results,
-        },
+        metadata={"creation_timestamp": final_sim.get("creation_timestamp"),
+                  "pipeline_workflow": results}
     )
 
-    return response_payload
-
-@router.post(
-    "",
-    response_model=SimulationResponse,
-    summary="Create a simulation from scenario detail given as text",
-)
-
-async def create_simulation_from_text(payload: SimulationRequest) -> SimulationResponse:
-    """Run the simulation pipeline using scenario details provided as plain text."""
-
-    results = await _run_pipeline(payload.scenario_details, payload.scenario_name)
-    return _build_response(results)
-
 async def runtime_error_handler(_: Any, exc: RuntimeError) -> JSONResponse:
+    logger.error(f"Runtime error: {exc}")
     return JSONResponse(status_code=500, content={"detail": str(exc)})

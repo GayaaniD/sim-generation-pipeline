@@ -4,7 +4,6 @@ from typing import Dict
 import json
 
 load_dotenv()
-
 client = OpenAI()
 
 # Prompt Generation : One-Shot Single Generation
@@ -59,7 +58,6 @@ def generatePrompt(scenario_details: str,example: Dict = None) -> dict:
             ],
             temperature=0.5
         )
-        
         response_content = response.choices[0].message.content.strip()
         parts = response_content.split("CRITIC_PROMPT:")
 
@@ -81,7 +79,6 @@ def generatePrompt(scenario_details: str,example: Dict = None) -> dict:
                 "critic_prompt": "",
                 "error": "Could not parse response"
             }
-
     except Exception as e:
         return {
             "method": "one_shot_single",
@@ -146,20 +143,14 @@ def generateTestData(scenario_details: str, actor_prompt: str, example_conversat
         )
         
         conversation_text = response.choices[0].message.content.strip()
-        # print("Raw Generated Test Data:", conversation_text)
-        
-        # Clean potential markdown
         if conversation_text.startswith('```json'):
             conversation_text = conversation_text[7:]
         if conversation_text.startswith('```'):
             conversation_text = conversation_text[3:]
         if conversation_text.endswith('```'):
             conversation_text = conversation_text[:-3]
-        conversation_text = conversation_text.strip()
         
-        conversation_pairs = json.loads(conversation_text)
-        # print("Generated Test Data:", conversation_pairs)
-        
+        conversation_pairs = json.loads(conversation_text.strip())
         return {
             "method": "single_example_learning",
             "success": True,
@@ -167,7 +158,6 @@ def generateTestData(scenario_details: str, actor_prompt: str, example_conversat
             "num_pairs": len(conversation_pairs),
             "error": None
         }
-        
     except Exception as e:
         return {
             "method": "single_example_learning",

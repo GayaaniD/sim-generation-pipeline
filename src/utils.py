@@ -3,14 +3,18 @@ from openai import OpenAI
 from dotenv import load_dotenv
 from typing import Dict
 import json
+import logging
 
 load_dotenv()
 client = OpenAI()
 
-# HELPER FUNCTIONS FOR EXTRACTING CHARACTERS INVOLVED IN THE SCENARIO 
+logger = logging.getLogger(__name__)
 
+# HELPER FUNCTIONS FOR EXTRACTING CHARACTERS INVOLVED IN THE SCENARIO 
 def extract_character_info(actor_prompt: str) -> Dict:
     """Extract character name and role from actor prompt using LLM"""
+
+    logger.info("Extracting character information...")
     
     CHARACTER_EXTRACTION_PROMPT = f"""
     Extract the character name and role from this actor prompt.
@@ -44,25 +48,22 @@ def extract_character_info(actor_prompt: str) -> Dict:
         )
         
         extraction_text = response.choices[0].message.content.strip()
-        
-        # Clean and parse JSON
         if extraction_text.startswith('```json'):
             extraction_text = extraction_text[7:]
         if extraction_text.startswith('```'):
             extraction_text = extraction_text[3:]
         if extraction_text.endswith('```'):
             extraction_text = extraction_text[:-3]
-        extraction_text = extraction_text.strip()
-        
-        character_info = json.loads(extraction_text)
-        
+
+        character_info = json.loads(extraction_text.strip())
+        logger.info(f"Extracted character info: {character_info}")
         return {
             "success": True,
             "character_info": character_info,
             "error": None
-        }
-        
+        } 
     except Exception as e:
+        logger.error(f"Character extraction failed: {e}")
         return {
             "success": False,
             "character_info": {

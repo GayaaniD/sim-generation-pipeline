@@ -1,16 +1,17 @@
+import logging
+import json
 from openai import OpenAI
 from dotenv import load_dotenv
 from typing import Dict, List
-import json
 from src.utils import extract_character_info
 
 load_dotenv()
 client = OpenAI()
 
+logger = logging.getLogger(__name__)
+
 def evaluate_actor_prompt(actor_prompt: str, scenario_details: str, golden_example: Dict) -> Dict:
-    """
-    Evaluate Actor Prompt Quality using Golden Examples as benchmarks
-    """
+    """ Evaluate Actor Prompt Quality using Golden Examples as benchmarks """
     
     golden_pattern = ""
     if golden_example:
@@ -126,24 +127,22 @@ def evaluate_actor_prompt(actor_prompt: str, scenario_details: str, golden_examp
         )
         
         evaluation_text = response.choices[0].message.content.strip()
-        
         if evaluation_text.startswith('```json'):
             evaluation_text = evaluation_text[7:]
         if evaluation_text.startswith('```'):
             evaluation_text = evaluation_text[3:]
         if evaluation_text.endswith('```'):
             evaluation_text = evaluation_text[:-3]
-        evaluation_text = evaluation_text.strip()
         
-        evaluation_result = json.loads(evaluation_text)
-        
+        evaluation_result = json.loads(evaluation_text.strip())
+        logger.info("Actor prompt evaluated successfully.") 
         return {
             "success": True,
             "evaluation": evaluation_result,
             "error": None
         }
-        
     except Exception as e:
+        logger.exception("Actor prompt evaluation failed.")
         return {
             "success": False,
             "evaluation": None,
@@ -151,9 +150,7 @@ def evaluate_actor_prompt(actor_prompt: str, scenario_details: str, golden_examp
         }
 
 def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_details: str, golden_example: Dict = None) -> Dict:
-    """
-    Evaluate Critic Prompt Quality using Golden Examples as benchmarks
-    """
+    """ Evaluate Critic Prompt Quality using Golden Examples as benchmarks """
     
     golden_pattern = ""
     if golden_example:
@@ -271,24 +268,22 @@ def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_detai
         )
         
         evaluation_text = response.choices[0].message.content.strip()
-        
         if evaluation_text.startswith('```json'):
             evaluation_text = evaluation_text[7:]
         if evaluation_text.startswith('```'):
             evaluation_text = evaluation_text[3:]
         if evaluation_text.endswith('```'):
             evaluation_text = evaluation_text[:-3]
-        evaluation_text = evaluation_text.strip()
         
-        evaluation_result = json.loads(evaluation_text)
-        
+        evaluation_result = json.loads(evaluation_text.strip())
+        logger.info("Critic prompt evaluated successfully.")
         return {
             "success": True,
             "evaluation": evaluation_result,
             "error": None
-        }
-        
+        } 
     except Exception as e:
+        logger.exception("Critic prompt evaluation failed.")
         return {
             "success": False,
             "evaluation": None,
@@ -296,13 +291,10 @@ def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_detai
         }
 
 def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, scenario_details: str) -> Dict:
-    """
-    CRITICAL: Character Consistency Evaluation - Most Important
-    """
+    """ CRITICAL: Evaluate Character Consistency across test conversation """
     
     # Extract character info using LLM
     character_extraction = extract_character_info(actor_prompt)
-    
     character_info = character_extraction["character_info"]
 
     character_name = character_info["character_name"]
@@ -370,24 +362,22 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
         )
         
         evaluation_text = response.choices[0].message.content.strip()
-        
         if evaluation_text.startswith('```json'):
             evaluation_text = evaluation_text[7:]
         if evaluation_text.startswith('```'):
             evaluation_text = evaluation_text[3:]
         if evaluation_text.endswith('```'):
             evaluation_text = evaluation_text[:-3]
-        evaluation_text = evaluation_text.strip()
         
-        evaluation_result = json.loads(evaluation_text)
-        
+        evaluation_result = json.loads(evaluation_text.strip())
+        logger.info("Character consistency evaluated successfully.")
         return {
             "success": True,
             "evaluation": evaluation_result,
             "error": None
         }
-        
     except Exception as e:
+        logger.exception("Character consistency evaluation failed.")
         return {
             "success": False,
             "evaluation": None,
@@ -395,9 +385,7 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
         }
 
 def evaluate_test_data_quality(test_data: List[Dict], actor_prompt: str, scenario_details: str, golden_conversation_example: Dict = None) -> Dict:
-    """
-    Comprehensive Test Data Quality Evaluation using Golden Examples as benchmarks
-    """
+    """ Comprehensive Test Data Quality Evaluation using Golden Examples as benchmarks """
     
     golden_pattern = ""
     if golden_conversation_example:
@@ -502,24 +490,22 @@ def evaluate_test_data_quality(test_data: List[Dict], actor_prompt: str, scenari
         )
         
         evaluation_text = response.choices[0].message.content.strip()
-        
         if evaluation_text.startswith('```json'):
             evaluation_text = evaluation_text[7:]
         if evaluation_text.startswith('```'):
             evaluation_text = evaluation_text[3:]
         if evaluation_text.endswith('```'):
             evaluation_text = evaluation_text[:-3]
-        evaluation_text = evaluation_text.strip()
         
-        evaluation_result = json.loads(evaluation_text)
-        
+        evaluation_result = json.loads(evaluation_text.strip())
+        logger.info("Test data evaluated successfully.")
         return {
             "success": True,
             "evaluation": evaluation_result,
             "error": None
         }
-        
     except Exception as e:
+        logger.exception("Test data evaluation failed.")
         return {
             "success": False,
             "evaluation": None,
@@ -527,7 +513,7 @@ def evaluate_test_data_quality(test_data: List[Dict], actor_prompt: str, scenari
         }
 
 def generate_quality_summary(evaluation_results: Dict) -> Dict:
-    """Generate overall quality summary separating sim design and sim validation quality"""
+    """ Generate overall quality summary separating sim design and sim validation quality """
     
     summary = {
         # Individual component scores
@@ -619,41 +605,25 @@ def generate_quality_summary(evaluation_results: Dict) -> Dict:
         summary["sim_design_quality"]["ready_for_use"] and 
         summary["sim_validation_quality"]["ready_for_use"]
     )
-
-    print("Actor Prompt Score:", summary["actor_prompt_score"])
-    print("Critic Prompt Score:", summary["critic_prompt_score"])
-    print("Character Consistency Score:", summary["character_consistency_score"])
-    print("Test Data Score:", summary["test_data_score"])
-    print("Sim Design Quality Score:", summary["sim_design_quality"]["score"], "Ready:", summary["sim_design_quality"]["ready_for_use"])
-    print("Sim Validation Quality Score:", summary["sim_validation_quality"]["score"], "Ready:", summary["sim_validation_quality"]["ready_for_use"])
-    print("Overall Pipeline Status:", summary["overall_pipeline_status"])
-    
+    logger.info(f"Quality Summary: {json.dumps(summary, indent=2)}")    
     return summary
 
+
 def determine_refinement_need(evaluation_results: Dict) -> bool:
-    """Determine if refinement is required based on evaluation results"""
-    
-    # Critical failures always require refinement
+    """Determine if refinement is required based on evaluation results."""
+    threshold = 8.0
     if evaluation_results.get("critical_issues"):
         return True
-    
-    # Check individual scores
-    refinement_threshold = 8.0
-    
-    if evaluation_results.get("actor_prompt_evaluation"):
-        if evaluation_results["actor_prompt_evaluation"]["overall_score"] < refinement_threshold:
-            return True
-    
-    if evaluation_results.get("critic_prompt_evaluation"):
-        if evaluation_results["critic_prompt_evaluation"]["overall_score"] < refinement_threshold:
-            return True
-    
-    if evaluation_results.get("character_consistency_evaluation"):
-        if evaluation_results["character_consistency_evaluation"]["overall_character_score"] < refinement_threshold:
-            return True
-    
-    if evaluation_results.get("test_data_evaluation"):
-        if evaluation_results["test_data_evaluation"]["overall_test_data_score"] < refinement_threshold:
-            return True
-    
-    return False
+
+    scores = [
+        evaluation_results.get("actor_prompt_evaluation", {}).get("overall_score", 10),
+        evaluation_results.get("critic_prompt_evaluation", {}).get("overall_score", 10),
+        evaluation_results.get("character_consistency_evaluation", {}).get("overall_character_score", 10),
+        evaluation_results.get("test_data_evaluation", {}).get("overall_test_data_score", 10)
+    ]
+    needs_refine = any(score < threshold for score in scores)
+    if needs_refine:
+        logger.info("Refinement required due to low evaluation score.")
+    else:
+        logger.info("No refinement needed; all scores above threshold.")
+    return needs_refine
