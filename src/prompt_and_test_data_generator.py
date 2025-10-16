@@ -8,11 +8,7 @@ client = OpenAI()
 
 # Prompt Generation : One-Shot Single Generation
 def generatePrompt(scenario_details: str,example: Dict = None) -> dict:
-    """
-    One-Shot Single Generation
-    Uses one high-quality example to guide prompt generation for new scenarios
-    Generates both prompts in a single API call
-    """
+    """ One-Shot Single Generation. Uses one high-quality example to guide prompt generation for new scenarios.Generates both prompts in a single API call """
     ONE_SHOT_SINGLE_PROMPT = """
     You are an expert Prompt generator. Learn from the following example and generate quality prompts for a new scenario.
 
@@ -90,10 +86,7 @@ def generatePrompt(scenario_details: str,example: Dict = None) -> dict:
 
 # Test Data Generation : Single Example Learning
 def generateTestData(scenario_details: str, actor_prompt: str, example_conversation: Dict) -> dict:
-    """
-    Method 4: Single Example Learning
-    Uses one high-quality example conversation to generate 10-pair test data
-    """
+    """ Single Example Learning. Uses one high-quality example conversation to generate 10-pair test data """
     
     ONE_SHOT_PROMPT = """
     Here is an example of a high-quality test conversation:
