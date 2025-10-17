@@ -77,6 +77,7 @@ async def create_simulation_from_text(payload: SimulationRequest) -> SimulationR
         iterations_completed=final_sim.get("iterations_completed", 0),
         ready_for_production=final_sim.get("ready_for_production", False),
         metadata={"creation_timestamp": final_sim.get("creation_timestamp"),
+                  "total_duration_seconds": duration,
                   "pipeline_workflow": results}
     )
 
