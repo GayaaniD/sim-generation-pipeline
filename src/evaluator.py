@@ -2,7 +2,7 @@ import logging
 import json
 from openai import OpenAI
 from dotenv import load_dotenv
-from typing import Dict, List
+from typing import Dict, List, Optional
 from src.utils import extract_character_info
 
 load_dotenv()
@@ -10,117 +10,134 @@ client = OpenAI()
 
 logger = logging.getLogger(__name__)
 
-def evaluate_actor_prompt(actor_prompt: str, scenario_details: str, golden_example: Dict) -> Dict:
-    """ Evaluate Actor Prompt Quality using Golden Examples as benchmarks """
+def evaluate_actor_prompt(
+    actor_prompt: str, 
+    scenario_details: str, 
+    golden_example: Dict,
+    selected_preview: Optional[Dict] = None
+) -> Dict:
+    """
+    Evaluate Actor Prompt Quality using:
+    1. Golden Examples as quality/structure benchmarks
+    2. Selected Preview for content relevance (if provided)
+    """
     
     golden_pattern = ""
     if golden_example:
         golden_pattern = f"""
-        GOLDEN EXAMPLE FOR REFERENCE:
+        GOLDEN EXAMPLE FOR REFERENCE (Structure/Quality Benchmark):
         SCENARIO: {golden_example.get('scenario', 'N/A')}
         ACTOR PROMPT: {golden_example.get('actor_prompt', 'N/A')}
         QUALITY CHARACTERISTICS: Notice the level of detail, character depth, specific instructions, and professional context.
         """
     
+    # NEW: Preview-specific evaluation criteria
+    preview_criteria = ""
+    if selected_preview:
+        preview_criteria = f"""
+        SELECTED PREVIEW REQUIREMENTS (Content Relevance Check):
+        Title: {selected_preview.get('title', '')}
+        Description: {selected_preview.get('description', '')}
+        Skills to Test: {', '.join(selected_preview.get('skills_tested', []))}
+        
+        CRITICAL: The actor prompt MUST explicitly address this specific scenario and prepare the character to demonstrate EACH of the skills listed above.
+        """
+    
     ACTOR_EVALUATION_PROMPT = f"""
-    You are an expert evaluator for AI simulation prompts. Evaluate this actor prompt comprehensively using golden example as quality benchmark.
+    You are an expert evaluator for AI simulation prompts. Evaluate this actor prompt on TWO levels:
+    
+    LEVEL 1: STRUCTURE & QUALITY (compare to golden example)
+    LEVEL 2: CONTENT RELEVANCE (match to selected preview requirements)
     
     SCENARIO: {scenario_details}
     ACTOR PROMPT TO EVALUATE: {actor_prompt}
     {golden_pattern}
+    {preview_criteria}
     
-    Compare the actor prompt to the golden example and evaluate on these dimensions (score 1-10 for each):
+    LEVEL 1: STRUCTURE & QUALITY EVALUATION (vs Golden Example)
+    
+    Compare the actor prompt to the golden example and evaluate (score 1-10 for each):
     
     1. CHARACTER DEFINITION COMPLETENESS (1-10)
     - Compare character detail level to golden examples
-    - Is character identity (name, role, company) clearly specified like in golden examples?
+    - Is character identity clearly specified like in golden examples?
     - Are professional background and experience adequately detailed?
-    - Are character attributes (personality, skills, goals) well-defined?
     
-    2. SCENARIO INTEGRATION (1-10) 
-    - How well are scenario elements incorporated compared to golden examples?
-    - Is the character role appropriate for the business scenario?
-    - Is context-specific information properly integrated like in golden examples?
-    
-    3. INSTRUCTION CLARITY (1-10)
+    2. INSTRUCTION CLARITY (1-10)
     - Compare instruction quality to golden examples
     - Are behavioral instructions clear and specific?
     - Are conversation objectives well-defined?
-    - Are interaction guidelines unambiguous?
     
-    4. DESCRIPTIVENESS LEVEL (1-10)
-    - Compare length and depth to golden examples. If actor prompt is significantly shorter, score lower.
-    - Is there adequate detail matching golden example standards?
-    - Does it provide sufficient context for realistic roleplay?
-    - How does the richness compare to golden examples?
+    LEVEL 2: PREVIEW RELEVANCE EVALUATION (NEW - CRITICAL)
     
-    5. SCENARIO COVERAGE COMPLETENESS (1-10) 
-    - How completely does the prompt cover the scenario compared to how golden examples cover their scenarios?
-    - Are all key scenario elements addressed in character definition like in golden examples?
-    - Does the prompt utilize the full scenario context as thoroughly as golden examples do?
-    - Are scenario-specific details integrated into character background like golden examples?
+    {f'''
+    5. PREVIEW SCENARIO ALIGNMENT (1-10) - CRITICAL
+    - Does the actor prompt create a character that fits the preview's specific scenario?
+    - Is the situation described in the preview addressed in the character definition?
+    - Does the character have the background/context needed for the preview scenario?
     
-    6. LENGTH AND DEPTH COMPARISON (1-10)  
-    - Compare prompt length to golden examples (count characters/words)
-    - Is the prompt appropriately detailed or too brief compared to golden examples?
-    - Does it have the same level of depth and richness as golden examples?
-    - Should it be expanded to match golden example comprehensiveness?
+    6. SKILLS COVERAGE (1-10) - CRITICAL
+    - Does the actor prompt explicitly prepare the character to demonstrate EACH skill listed in the preview?
+    - For each skill in the preview, is there specific guidance on how to demonstrate it?
+    - Are the skills integrated naturally into the character's behavioral instructions?
+    
+    Skills to check:
+    {chr(10).join(f"   • {skill}" for skill in selected_preview.get('skills_tested', []))}
+    
+    For EACH skill above, verify:
+    - Is it mentioned or addressed in the actor prompt?
+    - Are there specific instructions on HOW to demonstrate this skill?
+    - Is it integrated into the character's behavior guidelines?
+    ''' if selected_preview else '5-6. PREVIEW ALIGNMENT: N/A (no preview provided)'}
     
     Return your evaluation as JSON:
     {{
+        "overall_score": 0.0,
         "character_definition_completeness": {{
             "score": 0.0,
-            "issues": ["list of specific issues found"],
-            "strengths": ["list of strengths identified"],
-            "improvement_suggestions": ["specific actions to improve"],
-            "golden_example_comparison": "how it compares to golden examples"
-        }},
-        "scenario_integration": {{
-            "score": 0.0,
-            "issues": ["list of specific issues found"],
-            "strengths": ["list of strengths identified"], 
-            "improvement_suggestions": ["specific actions to improve"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": ["list of specific issues"],
+            "strengths": ["list of strengths"],
+            "improvement_suggestions": ["specific actions"],
+            "golden_example_comparison": "how it compares"
         }},
         "instruction_clarity": {{
             "score": 0.0,
-            "issues": ["list of specific issues found"],
-            "strengths": ["list of strengths identified"],
-            "improvement_suggestions": ["specific actions to improve"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": [],
+            "strengths": [],
+            "improvement_suggestions": [],
+            "golden_example_comparison": ""
         }},
-        "descriptiveness_level": {{
+        {f'''
+        "preview_scenario_alignment": {{
             "score": 0.0,
-            "issues": ["list of specific issues found"],
-            "strengths": ["list of strengths identified"],
-            "improvement_suggestions": ["specific actions to improve"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": ["list of specific issues"],
+            "strengths": ["Well-aligned aspects"],
+            "improvement_suggestions": ["How to better align with preview scenario"],
+            "preview_match_analysis": "Detailed analysis of how well the prompt matches the preview"
         }},
-        "scenario_coverage_completeness": {{
+        "skills_coverage": {{
             "score": 0.0,
-            "issues": ["missing scenario elements compared to golden examples"],
-            "strengths": ["well-covered scenario aspects"],
-            "improvement_suggestions": ["specific scenario elements to add"],
-            "golden_example_comparison": "how thoroughly it covers scenario compared to golden examples"
+            "skills_addressed": {{
+                {chr(10).join(f'"{skill}": {{"addressed": false, "how": "not mentioned", "quality": "missing"}}' for skill in selected_preview.get('skills_tested', []))}
+            }},
+            "missing_skills": ["skills not covered"],
+            "well_covered_skills": ["skills well covered"],
+            "improvement_suggestions": ["How to add missing skills"],
+            "overall_coverage_percentage": 0.0
         }},
-        "length_and_depth_comparison": {{
-            "score": 0.0,
-            "current_length": "character count of current prompt",
-            "golden_average_length": "average character count of golden examples",
-            "depth_comparison": "detailed vs brief analysis",
-            "improvement_suggestions": ["specific areas to expand for better depth"],
-            "recommended_expansions": ["specific sections that need more detail like golden examples"]
-        }},
-        "overall_score": 0.0,
-        "overall_assessment": "detailed overall assessment comparing to golden example quality standards"
+        ''' if selected_preview else ''}
+        "overall_assessment": "Detailed assessment covering both structure quality AND preview relevance"
     }}
+    CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
-    
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert AI simulation prompt evaluator. Provide detailed, objective evaluation with specific scores and actionable feedback. Pay special attention to scenario coverage completeness and content depth compared to golden examples."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert AI simulation prompt evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) content relevance vs selected preview requirements. BOTH are critical."
+                },
                 {"role": "user", "content": ACTOR_EVALUATION_PROMPT}
             ],
             temperature=0.2
@@ -135,7 +152,7 @@ def evaluate_actor_prompt(actor_prompt: str, scenario_details: str, golden_examp
             evaluation_text = evaluation_text[:-3]
         
         evaluation_result = json.loads(evaluation_text.strip())
-        logger.info("Actor prompt evaluated successfully.") 
+        logger.info("Actor prompt evaluated successfully (with preview awareness).")
         return {
             "success": True,
             "evaluation": evaluation_result,
@@ -149,27 +166,55 @@ def evaluate_actor_prompt(actor_prompt: str, scenario_details: str, golden_examp
             "error": str(e)
         }
 
-def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_details: str, golden_example: Dict = None) -> Dict:
-    """ Evaluate Critic Prompt Quality using Golden Examples as benchmarks """
+def evaluate_critic_prompt(
+    critic_prompt: str, 
+    actor_prompt: str, 
+    scenario_details: str, 
+    golden_example: Dict = None,
+    selected_preview: Optional[Dict] = None
+) -> Dict:
+    """
+    Evaluate Critic Prompt Quality using:
+    1. Golden Examples as quality/structure benchmarks
+    2. Selected Preview for skills evaluation verification (if provided)
+    """
     
     golden_pattern = ""
     if golden_example:
         golden_pattern = f"""
-        GOLDEN EXAMPLE FOR REFERENCE:
+        GOLDEN EXAMPLE FOR REFERENCE (Structure/Quality Benchmark):
         SCENARIO: {golden_example.get('scenario', 'N/A')}
         CRITIC PROMPT: {golden_example.get('critic_prompt', 'N/A')}
         QUALITY CHARACTERISTICS: Notice the evaluation criteria depth, refinement guidance quality, and professional assessment standards.
         """
     
+    # Preview-specific evaluation criteria
+    preview_criteria = ""
+    if selected_preview:
+        preview_criteria = f"""
+        SELECTED PREVIEW REQUIREMENTS (Skills Evaluation Check):
+        Scenario: {selected_preview.get('title', '')}
+        Description: {selected_preview.get('description', '')}
+        Skills to Evaluate: {', '.join(selected_preview.get('skills_tested', []))}
+        
+        CRITICAL: The critic prompt MUST include evaluation criteria for EACH skill listed above. The critic should assess how well the actor demonstrates these specific skills.
+        """
+    
     CRITIC_EVALUATION_PROMPT = f"""
-    You are an expert evaluator for AI simulation critic prompts. Evaluate this critic prompt comprehensively using golden example as quality benchmark.
+    You are an expert evaluator for AI simulation critic prompts. Evaluate this critic prompt on TWO levels:
+    
+    LEVEL 1: STRUCTURE & QUALITY (compare to golden example)
+    LEVEL 2: SKILLS EVALUATION COVERAGE (match to selected preview requirements)
     
     SCENARIO: {scenario_details}
     ACTOR PROMPT: {actor_prompt}
     CRITIC PROMPT TO EVALUATE: {critic_prompt}
     {golden_pattern}
+    {preview_criteria}
     
-    Compare the critic prompt to the golden example and evaluate on these dimensions (score 1-10 for each):
+    LEVEL 1: STRUCTURE & QUALITY EVALUATION (vs Golden Example)
+    
+    Compare the critic prompt to the golden example and evaluate (score 1-10 for each):
     
     1. EVALUATION FRAMEWORK COMPLETENESS (1-10)
     - Compare evaluation criteria depth to golden examples
@@ -193,22 +238,38 @@ def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_detai
     - Compare detail level to golden examples
     - Is there adequate detail for effective evaluation?
     - Are evaluation standards sufficiently comprehensive?
-    - Does it provide enough guidance for consistent assessment?
     
-    5. SCENARIO CONTEXT COVERAGE (1-10)
-    - How well does the critic understand the scenario compared to golden examples?
-    - Does it account for scenario-specific evaluation criteria like golden examples do?
-    - Are evaluation standards appropriate for the specific business context?
-    - Does it show deep understanding of scenario requirements?
+    LEVEL 2: PREVIEW RELEVANCE EVALUATION (NEW - CRITICAL)
     
-    6. LENGTH AND COMPREHENSIVENESS COMPARISON (1-10)
-    - Compare critic prompt length to golden examples
-    - Is it appropriately comprehensive or too brief compared to golden examples?
-    - Does it have sufficient detail for effective evaluation like golden examples?
-    - Should it be expanded to match golden example thoroughness?
+    {f'''
+    5. PREVIEW SCENARIO EVALUATION ALIGNMENT (1-10) - CRITICAL
+    - Does the critic prompt include evaluation criteria specific to the preview's scenario?
+    - Does it assess performance in the specific situation described in the preview?
+    - Are evaluation criteria tailored to the preview context?
+    
+    6. SKILLS EVALUATION COVERAGE (1-10) - CRITICAL
+    - Does the critic prompt include evaluation criteria for EACH skill listed in the preview?
+    - For each skill, are there specific assessment guidelines?
+    - Does the critic know HOW to evaluate each skill effectively?
+    
+    Skills to check for evaluation criteria:
+    {chr(10).join(f"   • {skill}" for skill in selected_preview.get('skills_tested', []))}
+    
+    For EACH skill above, verify:
+    - Is there an evaluation criterion for this skill in the critic prompt?
+    - Are there specific assessment guidelines (what to look for)?
+    - Are there examples of good/poor demonstration of this skill?
+    - Does the critic know how to score this skill?
+    
+    7. EVALUATION METHODOLOGY FOR PREVIEW SKILLS (1-10) - CRITICAL
+    - Does the critic provide clear assessment rubrics for the preview skills?
+    - Are there specific indicators of success/failure for each skill?
+    - Can the critic effectively distinguish good vs poor demonstrations?
+    ''' if selected_preview else '5-7. PREVIEW ALIGNMENT: N/A (no preview provided)'}
     
     Return your evaluation as JSON:
     {{
+        "overall_score": 0.0,
         "evaluation_framework_completeness": {{
             "score": 0.0,
             "issues": ["list of specific issues found"],
@@ -237,31 +298,47 @@ def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_detai
             "improvement_suggestions": ["specific actions to improve"],
             "golden_example_comparison": "how it compares to golden examples"
         }},
-        "scenario_context_coverage": {{
+        {f'''
+        "preview_scenario_evaluation_alignment": {{
             "score": 0.0,
-            "issues": ["missing scenario-specific evaluation criteria"],
-            "strengths": ["well-understood scenario aspects"],
-            "improvement_suggestions": ["scenario-specific evaluation criteria to add"],
-            "golden_example_comparison": "how well it understands scenario context compared to golden examples"
+            "issues": ["list of specific issues"],
+            "strengths": ["Well-aligned evaluation aspects"],
+            "improvement_suggestions": ["How to add scenario-specific assessment"],
+            "preview_match_analysis": "Analysis of how well critic evaluates the preview scenario"
         }},
-        "length_and_comprehensiveness_comparison": {{
+        "skills_evaluation_coverage": {{
             "score": 0.0,
-            "current_length": "character count of current critic prompt",
-            "golden_average_length": "average character count of golden critic examples",
-            "comprehensiveness_comparison": "detailed vs brief analysis",
-            "improvement_suggestions": ["specific areas to expand for better comprehensiveness"],
-            "recommended_expansions": ["specific sections that need more detail like golden examples"]
+            "skills_with_evaluation_criteria": {{
+                {chr(10).join(f'"{skill}": {{"has_criteria": false, "criteria_quality": "missing", "assessment_guidelines": "none", "examples_provided": false}}' for skill in selected_preview.get('skills_tested', []))}
+            }},
+            "missing_skill_evaluations": ["skills with no evaluation criteria"],
+            "well_covered_skill_evaluations": ["skills with good evaluation criteria"],
+            "improvement_suggestions": ["How to add evaluation criteria for missing skills"],
+            "overall_coverage_percentage": 0.0
         }},
-        "overall_score": 0.0,
-        "overall_assessment": "detailed overall assessment comparing to golden example quality standards"
+        "evaluation_methodology_for_preview_skills": {{
+            "score": 0.0,
+            "has_clear_rubrics": false,
+            "has_success_indicators": false,
+            "can_distinguish_quality": false,
+            "issues": ["No clear assessment methodology for preview skills"],
+            "strengths": ["Well-defined evaluation approaches"],
+            "improvement_suggestions": ["Add specific rubrics for each preview skill"]
+        }},
+        ''' if selected_preview else ''}
+        "overall_assessment": "detailed overall assessment comparing to golden example quality standards AND preview relevance"
     }}
+    CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
     
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert AI simulation critic prompt evaluator. Provide detailed, objective evaluation with specific scores and actionable feedback."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert AI simulation critic prompt evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) skills evaluation coverage vs selected preview requirements. The critic MUST have evaluation criteria for each preview skill."
+                },
                 {"role": "user", "content": CRITIC_EVALUATION_PROMPT}
             ],
             temperature=0.2
@@ -276,7 +353,7 @@ def evaluate_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_detai
             evaluation_text = evaluation_text[:-3]
         
         evaluation_result = json.loads(evaluation_text.strip())
-        logger.info("Critic prompt evaluated successfully.")
+        logger.info("Critic prompt evaluated successfully (with preview awareness).")
         return {
             "success": True,
             "evaluation": evaluation_result,
@@ -333,6 +410,7 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
     
     Return detailed analysis as JSON:
     {{
+        "overall_character_score": 0.0,
         "character_consistency_score": 0.0,
         "critical_failures": [
             {{
@@ -346,9 +424,9 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
         ],
         "character_knowledge_consistency": 0.0,
         "perspective_maintenance": 0.0,
-        "overall_character_score": 0.0,
         "character_analysis": "detailed analysis of character consistency throughout conversation"
     }}
+    CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
     
     try:
@@ -384,106 +462,143 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
             "error": str(e)
         }
 
-def evaluate_test_data_quality(test_data: List[Dict], actor_prompt: str, scenario_details: str, golden_conversation_example: Dict = None) -> Dict:
-    """ Comprehensive Test Data Quality Evaluation using Golden Examples as benchmarks """
+def evaluate_test_data_quality(
+    test_data: List[Dict], 
+    actor_prompt: str, 
+    scenario_details: str, 
+    golden_conversation_example: Dict = None,
+    selected_preview: Optional[Dict] = None 
+) -> Dict:
+    """
+    Comprehensive Test Data Quality Evaluation using:
+    1. Golden Examples as quality/structure benchmarks
+    2. Selected Preview for skills testing verification (if provided)
+    """
     
     golden_pattern = ""
     if golden_conversation_example:
         full_conversation = golden_conversation_example.get('conversation', [])
         golden_pattern = f"""
-        GOLDEN CONVERSATION EXAMPLE FOR REFERENCE:
+        GOLDEN CONVERSATION EXAMPLE FOR REFERENCE (Structure/Quality Benchmark):
         SCENARIO: {golden_conversation_example.get('scenario', 'N/A')}
         COMPLETE CONVERSATION: {full_conversation}
-        QUALITY CHARACTERISTICS: Notice the complete conversation flow, professional authenticity, role clarity, business context depth, topic progression, and how the full scenario is covered across all turns.
+        QUALITY CHARACTERISTICS: Notice the conversation flow, professional authenticity, role clarity, business context depth.
+        """
+    
+    # Preview-specific skills testing criteria
+    preview_criteria = ""
+    if selected_preview:
+        preview_criteria = f"""
+        SELECTED PREVIEW REQUIREMENTS (Skills Testing Verification):
+        Scenario: {selected_preview.get('title', '')}
+        Description: {selected_preview.get('description', '')}
+        Skills to Test: {', '.join(selected_preview.get('skills_tested', []))}
+        
+        CRITICAL: The test conversations MUST explicitly test EACH of the skills listed above through realistic scenarios.
         """
     
     TEST_DATA_EVALUATION_PROMPT = f"""
-    You are an expert evaluator for AI simulation test conversation data. Evaluate this conversation comprehensively using golden example as quality benchmark.
+    You are an expert evaluator for AI simulation test conversations. Evaluate on TWO levels:
+    
+    LEVEL 1: STRUCTURE & QUALITY (compare to golden example)
+    LEVEL 2: SKILLS TESTING (verify preview requirements are met)
     
     SCENARIO: {scenario_details}
     ACTOR PROMPT: {actor_prompt}
     TEST CONVERSATION: {test_data}
     {golden_pattern}
+    {preview_criteria}
     
-    Compare the test conversation to the golden example and evaluate on these dimensions (score 1-10 for each):
+    LEVEL 1: STRUCTURE & QUALITY EVALUATION (vs Golden Example)
+    
+    Compare the test conversation to the golden example (score 1-10 for each):
     
     1. ROLE ASSIGNMENT ACCURACY (1-10)
     - Compare role clarity to golden examples
     - Are User/AI roles correctly assigned throughout?
-    - Is perspective maintained consistently like in golden examples?
-    - No role confusion or reversal?
     
     2. CONVERSATION STRUCTURE (1-10)
     - Compare structure quality to golden examples
-    - Exactly 10 conversation pairs (20 turns)?
-    - Natural dialogue flow and progression like golden examples?
-    - Proper conversation opening and closing?
+    - Natural dialogue flow and progression?
     
     3. CONTENT QUALITY (1-10)
     - Compare content depth to golden examples
-    - Are all key scenario elements covered?
-    - Is dialogue realistic and professional like golden examples?
-    - Appropriate depth of business discussion?
+    - Is dialogue realistic and professional?
     
-    4. SCENARIO COVERAGE (1-10)
-    - Compare scenario integration to golden examples
-    - Does conversation fully utilize scenario context?
-    - Are business objectives addressed like in golden examples?
-    - Realistic industry-specific content?
+    LEVEL 2: SKILLS TESTING VERIFICATION (NEW - CRITICAL)
     
-    5. TECHNICAL QUALITY (1-10)
-    - Compare technical standards to golden examples
-    - Proper JSON structure and formatting?
-    - No Unicode escapes or formatting issues?
-    - Professional language and grammar like golden examples?
+    {f'''
+    4. SKILLS TESTING COVERAGE (1-10) - CRITICAL
+    For EACH skill listed in the preview, verify:
+    - Is there at least one conversation pair that tests this skill?
+    - Does the test create a situation that REQUIRES this skill?
+    - Is the skill tested authentically (not just mentioned)?
+    
+    Skills to verify:
+    {chr(10).join(f"   • {skill}: Does the conversation create situations requiring {skill}?" for skill in selected_preview.get('skills_tested', []))}
+    
+    5. SCENARIO ALIGNMENT (1-10) - CRITICAL
+    - Does the conversation match the situation described in the preview?
+    - Are the challenges presented consistent with the preview description?
+    - Does the tone/difficulty match what the preview suggests?
+    ''' if selected_preview else '4-5. SKILLS TESTING: N/A (no preview provided)'}
     
     Return your evaluation as JSON:
     {{
+        "overall_score": 0.0,,
         "role_assignment_accuracy": {{
             "score": 0.0,
-            "issues": ["list of role assignment problems"],
-            "strengths": ["list of strengths"],
-            "improvement_suggestions": ["specific fixes needed"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": [],
+            "strengths": [],
+            "improvement_suggestions": [],
+            "golden_example_comparison": ""
         }},
         "conversation_structure": {{
             "score": 0.0,
-            "issues": ["list of structural issues"],
-            "strengths": ["list of strengths"],
-            "improvement_suggestions": ["specific improvements"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": [],
+            "strengths": [],
+            "improvement_suggestions": [],
+            "golden_example_comparison": ""
         }},
         "content_quality": {{
             "score": 0.0,
-            "issues": ["list of content issues"],
-            "strengths": ["list of strengths"],
-            "improvement_suggestions": ["specific enhancements"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": [],
+            "strengths": [],
+            "improvement_suggestions": [],
+            "golden_example_comparison": ""
         }},
-        "scenario_coverage": {{
+        {f'''
+        "skills_testing_coverage": {{
             "score": 0.0,
-            "issues": ["list of coverage gaps"],
-            "strengths": ["list of strengths"],
-            "improvement_suggestions": ["specific additions needed"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "skills_tested": {{
+                {chr(10).join(f'"{skill}": {{"tested": false, "how_tested": "not tested", "conversation_pairs": [], "quality": "missing"}}' for skill in selected_preview.get('skills_tested', []))}
+            }},
+            "missing_skills": ["skills not tested"],
+            "well_tested_skills": ["skills well tested"],
+            "improvement_suggestions": ["How to test missing skills"],
+            "overall_testing_percentage": 0.0
         }},
-        "technical_quality": {{
+        "scenario_alignment": {{
             "score": 0.0,
-            "issues": ["list of technical problems"],
-            "strengths": ["list of strengths"],
-            "improvement_suggestions": ["specific technical fixes"],
-            "golden_example_comparison": "how it compares to golden examples"
+            "issues": ["Doesn't match preview scenario"],
+            "strengths": ["Well-aligned aspects"],
+            "improvement_suggestions": ["How to better match preview"],
+            "preview_match_analysis": "Analysis of scenario alignment"
         }},
-        "overall_test_data_score": 0.0,
-        "overall_assessment": "comprehensive assessment comparing to golden example quality standards"
+        ''' if selected_preview else ''}
+        "overall_assessment": "Comprehensive assessment covering both structure quality AND skills testing verification"
     }}
+    CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
     
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert test conversation evaluator. Provide detailed, objective evaluation with specific scores and actionable feedback for improvement."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert test conversation evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) skills testing vs selected preview requirements. Skills must be ACTUALLY tested, not just mentioned."
+                },
                 {"role": "user", "content": TEST_DATA_EVALUATION_PROMPT}
             ],
             temperature=0.2
@@ -498,7 +613,7 @@ def evaluate_test_data_quality(test_data: List[Dict], actor_prompt: str, scenari
             evaluation_text = evaluation_text[:-3]
         
         evaluation_result = json.loads(evaluation_text.strip())
-        logger.info("Test data evaluated successfully.")
+        logger.info("Test data evaluated successfully (with preview awareness).")
         return {
             "success": True,
             "evaluation": evaluation_result,
@@ -514,7 +629,6 @@ def evaluate_test_data_quality(test_data: List[Dict], actor_prompt: str, scenari
 
 def generate_quality_summary(evaluation_results: Dict) -> Dict:
     """ Generate overall quality summary separating sim design and sim validation quality """
-    
     summary = {
         # Individual component scores
         "actor_prompt_score": 0.0,
@@ -556,7 +670,7 @@ def generate_quality_summary(evaluation_results: Dict) -> Dict:
         summary["character_consistency_score"] = evaluation_results["character_consistency_evaluation"]["overall_character_score"]
     
     if evaluation_results.get("test_data_evaluation"):
-        summary["test_data_score"] = evaluation_results["test_data_evaluation"]["overall_test_data_score"]
+        summary["test_data_score"] = evaluation_results["test_data_evaluation"]["overall_score"]
     
     # Calculate SIM DESIGN QUALITY (Actor + Critic Prompts)
     sim_design_weights = {
@@ -614,12 +728,11 @@ def determine_refinement_need(evaluation_results: Dict) -> bool:
     threshold = 8.0
     if evaluation_results.get("critical_issues"):
         return True
-
     scores = [
         evaluation_results.get("actor_prompt_evaluation", {}).get("overall_score", 10),
         evaluation_results.get("critic_prompt_evaluation", {}).get("overall_score", 10),
         evaluation_results.get("character_consistency_evaluation", {}).get("overall_character_score", 10),
-        evaluation_results.get("test_data_evaluation", {}).get("overall_test_data_score", 10)
+        evaluation_results.get("test_data_evaluation", {}).get("overall_score", 10)
     ]
     needs_refine = any(score < threshold for score in scores)
     if needs_refine:

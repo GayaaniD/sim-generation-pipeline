@@ -1,59 +1,248 @@
 from openai import OpenAI
 from dotenv import load_dotenv
-from typing import Dict
+from typing import Optional,Dict
 import json
+import concurrent.futures
 
 load_dotenv()
 client = OpenAI()
 
-# Prompt Generation : One-Shot Single Generation
-def generatePrompt(scenario_details: str,example: Dict = None) -> dict:
-    """ One-Shot Single Generation. Uses one high-quality example to guide prompt generation for new scenarios.Generates both prompts in a single API call """
-    ONE_SHOT_SINGLE_PROMPT = """
-    You are an expert Prompt generator. Learn from the following example and generate quality prompts for a new scenario.
-
-    EXAMPLE:
-    Scenario: {EXAMPLE_SCENARIO}
-
-    Actor Prompt: {EXAMPLE_ACTOR_PROMPT}
-
-    Critic Prompt: {EXAMPLE_CRITIC_PROMPT}
-
-    Now, based on the pattern and structure from the example above, generate actor and critic prompts for this NEW scenario:
-
-    NEW SCENARIO:
-    {NEW_SCENARIO}
-
-    Generate prompts that follow the same style, structure, and quality as the example, but adapted to the new scenario's specific context, characters, and objectives.
-
-    OUTPUT FORMAT:
-    ACTOR_PROMPT:
-    * [First instruction point]
-    * [Second instruction point]
-    * [Continue with additional detailed points...]
-
-    CRITIC_PROMPT:
-    * [First instruction point]
-    * [Second instruction point]
-    * [Continue with additional detailed points...]
+# PREVIEW GENERATION
+def generate_single_preview(
+    scenario_details: str, 
+    temperature: float, 
+    preview_id: str
+) -> Dict:
     """
+    Generate a single scenario preview with specific temperature.
+    
+    Args:
+        scenario_details: Base scenario description from user
+        temperature: GPT temperature (0.5, 0.7, 0.9)
+        preview_id: Unique identifier for this preview
+    
+    Returns:
+        Dict with success, preview data, and error
+    """
+    
+    PREVIEW_GENERATION_PROMPT = f"""
+You are an expert at creating diverse simulation scenario previews.
+
+Based on this scenario context: "{scenario_details}"
+
+Generate ONE complete, realistic simulation scenario preview.
+
+Return ONLY valid JSON in this exact format:
+{{
+    "title": "Proper Scenario title",
+    "description": "Complete scenario description suitable for previewing the simulation challenge.",
+    "skills_tested": ["skill1", "skill2", "skill3",...]
+}}
+
+Requirements:
+- Title should be clear and professional
+- Description should set up a realistic situation with a clear challenge
+- Include considerable amount of skill but make sure those are relevant to the scenario
+- Make it practical and actionable
+- No markdown formatting, just raw JSON
+
+Example for context "customer service training":
+{{
+    "title": "Handling an Upset Customer",
+    "description": "A customer approaches your counter visibly frustrated because they were charged an overdraft fee they believe is unfair. They're raising their voice and demanding an immediate refund while other customers are waiting in line. You need to de-escalate the situation, address their concern professionally, and maintain policy compliance.",
+    "skills_tested": ["Conflict resolution", "Empathy & active listening", "Policy adherence"]
+}}"
+"""
+    
+    try:
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are an expert scenario preview generator for professional simulations. Always respond with valid JSON only. Use standard ASCII punctuation."
+                },
+                {
+                    "role": "user",
+                    "content": PREVIEW_GENERATION_PROMPT
+                }
+            ],
+            temperature=temperature
+        )
+        
+        preview_text = response.choices[0].message.content.strip()
+        
+        # Clean JSON formatting
+        if preview_text.startswith('```json'):
+            preview_text = preview_text[7:]
+        if preview_text.startswith('```'):
+            preview_text = preview_text[3:]
+        if preview_text.endswith('```'):
+            preview_text = preview_text[:-3]
+        
+        preview_data = json.loads(preview_text.strip())
+        
+        # Add preview_id
+        preview_data["preview_id"] = preview_id
+    
+        return {
+            "success": True,
+            "preview": preview_data,
+            "error": None
+        }
+        
+    except json.JSONDecodeError as e:
+        return {
+            "success": False,
+            "preview": None,
+            "error": f"JSON parsing error: {str(e)}"
+        }
+    except Exception as e:
+        return {
+            "success": False,
+            "preview": None,
+            "error": str(e)
+        }
+
+def generate_previews_parallel(scenario_details: str) -> Dict:
+    temperatures = [0.5, 0.7, 0.9]
+    preview_ids = ["preview_1", "preview_2", "preview_3"]
+
+    previews = []
+    errors = []
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [
+            executor.submit(generate_single_preview, scenario_details, temp, pid)
+            for temp, pid in zip(temperatures, preview_ids)
+        ]
+        for future in concurrent.futures.as_completed(futures):
+            result = future.result()
+            if result["success"]:
+                previews.append(result["preview"])
+            else:
+                errors.append(result["error"])
+
+    if not previews:
+        return {"success": False, "previews": [], "errors": errors}
+    if len(previews) < 3:
+        return {"success": False, "previews": previews, "errors": "Partial success"}
+
+    return {"success": True, "previews": previews, "errors": errors}
+
+# Prompt Generation : One-Shot Single Generation (WITH PREVIEW SUPPORT)
+def generatePrompt(
+    scenario_details: str,
+    example: Dict = None,
+    selected_preview: Optional[Dict] = None
+) -> dict:
+    """
+    Generate actor and critic prompts with preview-aware instructions.
+    """
+    
+    # Build enhanced scenario if preview is provided
+    if selected_preview:
+        enhanced_scenario = f"""
+        BASE CONTEXT: {scenario_details}
+
+        SELECTED SCENARIO: {selected_preview.get('title', '')}
+        {selected_preview.get('description', '')}
+
+        CRITICAL SKILLS TO TEST (MUST be emphasized in prompts):
+        {chr(10).join(f"- {skill}" for skill in selected_preview.get('skills_tested', []))}
+        """
+        working_scenario = enhanced_scenario
+        
+        # Preview-aware prompt (different structure)
+        ONE_SHOT_SINGLE_PROMPT = """
+        You are an expert Prompt generator. Learn from the following example's STYLE and STRUCTURE, but adapt it to the NEW scenario's specifics.
+
+        EXAMPLE (for learning style/structure):
+        Scenario: {EXAMPLE_SCENARIO}
+
+        Actor Prompt: {EXAMPLE_ACTOR_PROMPT}
+
+        Critic Prompt: {EXAMPLE_CRITIC_PROMPT}
+
+        NOW, generate prompts for this SPECIFIC NEW SCENARIO:
+
+        {NEW_SCENARIO}
+
+        CRITICAL INSTRUCTIONS:
+        1. Follow the example's FORMAT and LEVEL OF DETAIL
+        2. BUT make the content 100% specific to the NEW scenario above
+        3. The actor prompt MUST focus on the specific situation described in "SELECTED SCENARIO"
+        4. The actor prompt MUST explicitly address how to demonstrate EACH of the "CRITICAL SKILLS TO TEST"
+        5. The critic prompt MUST evaluate how well the actor demonstrates those EXACT skills
+        6. Create a CHARACTER that fits the NEW scenario (not the example)
+        7. Include scenario-specific context, constraints, and objectives
+
+        OUTPUT FORMAT:
+        ACTOR_PROMPT:
+        * [Character identity specific to NEW scenario]
+        * [Behavior instructions for the specific situation]
+        * [How to demonstrate EACH critical skill listed above]
+        * [Scenario-specific constraints and context]
+        * [Continue with detailed, scenario-specific points...]
+
+        CRITIC_PROMPT:
+        * [Evaluate the specific scenario performance]
+        * [Assessment criteria for EACH critical skill]
+        * [Scenario-specific evaluation guidelines]
+        * [Continue with detailed evaluation points...]
+        """
+    else:
+        # Original prompt (no preview)
+        working_scenario = scenario_details
+        ONE_SHOT_SINGLE_PROMPT = """
+        You are an expert Prompt generator. Learn from the following example and generate quality prompts for a new scenario.
+
+        EXAMPLE:
+        Scenario: {EXAMPLE_SCENARIO}
+
+        Actor Prompt: {EXAMPLE_ACTOR_PROMPT}
+
+        Critic Prompt: {EXAMPLE_CRITIC_PROMPT}
+
+        Now, based on the pattern and structure from the example above, generate actor and critic prompts for this NEW scenario:
+
+        NEW SCENARIO:
+        {NEW_SCENARIO}
+
+        Generate prompts that follow the same style, structure, and quality as the example, but adapted to the new scenario's specific context, characters, and objectives.
+
+        OUTPUT FORMAT:
+        ACTOR_PROMPT:
+        * [First instruction point]
+        * [Second instruction point]
+        * [Continue with additional detailed points...]
+
+        CRITIC_PROMPT:
+        * [First instruction point]
+        * [Second instruction point]
+        * [Continue with additional detailed points...]
+        """
     
     try:
         formatted_prompt = ONE_SHOT_SINGLE_PROMPT.format(
             EXAMPLE_SCENARIO=example.get("scenario", ""),
             EXAMPLE_ACTOR_PROMPT=example.get("actor_prompt", ""),
             EXAMPLE_CRITIC_PROMPT=example.get("critic_prompt", ""),
-            NEW_SCENARIO=scenario_details
+            NEW_SCENARIO=working_scenario
         )
         
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert Prompt generator who learns from examples to create high-quality prompts."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert Prompt generator. When given a specific scenario with skills to test, you MUST create prompts that directly address that scenario and those skills. Learn structure from examples but adapt content completely to the new scenario."
+                },
                 {"role": "user", "content": formatted_prompt}
             ],
-            temperature=0.5
+            temperature=0.6
         )
+        
         response_content = response.choices[0].message.content.strip()
         parts = response_content.split("CRITIC_PROMPT:")
 
@@ -83,53 +272,117 @@ def generatePrompt(scenario_details: str,example: Dict = None) -> dict:
             "critic_prompt": "",
             "error": str(e)
         }
-
-# Test Data Generation : Single Example Learning
-def generateTestData(scenario_details: str, actor_prompt: str, example_conversation: Dict) -> dict:
-    """ Single Example Learning. Uses one high-quality example conversation to generate 10-pair test data """
     
-    ONE_SHOT_PROMPT = """
-    Here is an example of a high-quality test conversation:
-
-    EXAMPLE SCENARIO: {EXAMPLE_SCENARIO}
-    EXAMPLE ACTOR: {EXAMPLE_ACTOR}
-    EXAMPLE CONVERSATION: {EXAMPLE_CONVERSATION}
-
-    Now generate a similar conversation for this new scenario:
-    NEW SCENARIO: {NEW_SCENARIO}
-    NEW ACTOR: {NEW_ACTOR}
-
-    CRITICAL ROLE ASSIGNMENT:
-    - **AI** = The character described in the NEW ACTOR prompt (this is who the AI model will roleplay as)
-    - **User** = The other party in the conversation (the person interacting with the AI character)
-
-    INSTRUCTIONS:
-    1. Study how the example conversation covers scenario details and tests behaviors
-    2. The AI character must embody the role defined in NEW ACTOR prompt
-    3. AI messages should be from the perspective of the character in NEW ACTOR
-    4. User messages should be from the other party's perspective
-    5. Generate exactly 10 conversation pairs (20 turns total)
-    6. Follow similar structural principles (not exact content)
-    7. Fully address YOUR new scenario's specific context
-    8. Test YOUR new actor's defined behaviors
-    9. Keep same structure used of test data in the example that means json array of objects with "User" and "AI" keys
-
-    Do not copy the example's specific content and Must return ONLY the JSON array. No markdown or additional text.
+# Test Data Generation : Single Example Learning
+def generateTestData(
+    scenario_details: str,
+    actor_prompt: str,
+    example_conversation: Dict,
+    selected_preview: Optional[Dict] = None
+) -> dict:
     """
+    Generate test conversations with preview-aware instructions.
+    """
+    
+    # Build enhanced scenario if preview is provided
+    if selected_preview:
+        enhanced_scenario = f"""
+        BASE CONTEXT: {scenario_details}
+
+        SELECTED SCENARIO: {selected_preview.get('title', '')}
+        {selected_preview.get('description', '')}
+
+        CRITICAL SKILLS TO TEST IN CONVERSATIONS:
+        {chr(10).join(f"- {skill}" for skill in selected_preview.get('skills_tested', []))}
+        """
+        working_scenario = enhanced_scenario
+        
+        # Preview-aware prompt
+        ONE_SHOT_PROMPT = """
+        Here is an example of a high-quality test conversation (for learning structure):
+
+        EXAMPLE SCENARIO: {EXAMPLE_SCENARIO}
+        EXAMPLE ACTOR: {EXAMPLE_ACTOR}
+        EXAMPLE CONVERSATION: {EXAMPLE_CONVERSATION}
+
+        ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+        NOW generate a conversation for this SPECIFIC NEW scenario:
+
+        NEW SCENARIO: {NEW_SCENARIO}
+        NEW ACTOR: {NEW_ACTOR}
+
+        CRITICAL ROLE ASSIGNMENT:
+        - **AI** = The character described in NEW ACTOR prompt
+        - **User** = The other party in the conversation
+
+        CRITICAL INSTRUCTIONS:
+        1. Follow the example's CONVERSATION FLOW and STRUCTURE
+        2. BUT make 100% of the content specific to the NEW scenario above
+        3. The conversation MUST test EACH of the "CRITICAL SKILLS" listed in NEW SCENARIO
+        4. Create realistic dialogue that fits the SELECTED SCENARIO situation exactly
+        5. The AI character must handle the SPECIFIC challenge described in the scenario
+        6. Each conversation pair should demonstrate or test at least one of the critical skills
+        7. Make the User's messages realistic for the specific situation (e.g., if scenario says "frustrated customer", User should BE frustrated)
+        8. Generate 10 or more than 10 conversation pairs
+
+        SKILL TESTING REQUIREMENTS:
+        - Ensure conversations explicitly test the skills listed in "CRITICAL SKILLS TO TEST"
+        - Don't just mention the skills - create situations that REQUIRE those skills
+        - Example: If "conflict resolution" is a skill, User should present actual conflict
+
+        Match the emotional tone and difficulty level to the new scenario description
+
+        OUTPUT: JSON array with "User" and "AI" keys. No markdown or additional text.
+        """
+    else:
+        # Original prompt (no preview)
+        working_scenario = scenario_details
+        ONE_SHOT_PROMPT = """
+        Here is an example of a high-quality test conversation:
+
+        EXAMPLE SCENARIO: {EXAMPLE_SCENARIO}
+        EXAMPLE ACTOR: {EXAMPLE_ACTOR}
+        EXAMPLE CONVERSATION: {EXAMPLE_CONVERSATION}
+
+        Now generate a similar conversation for this new scenario:
+        NEW SCENARIO: {NEW_SCENARIO}
+        NEW ACTOR: {NEW_ACTOR}
+
+        CRITICAL ROLE ASSIGNMENT:
+        - **AI** = The character described in the NEW ACTOR prompt
+        - **User** = The other party in the conversation
+
+        INSTRUCTIONS:
+        1. Study how the example conversation covers scenario details and tests behaviors
+        2. The AI character must embody the role defined in NEW ACTOR prompt
+        3. AI messages should be from the perspective of the character in NEW ACTOR
+        4. User messages should be from the other party's perspective
+        5. Generate 10 or more than 10 conversation pairs
+        6. Follow similar structural principles (not exact content)
+        7. Fully address YOUR new scenario's specific context
+        8. Test YOUR new actor's defined behaviors
+        9. Keep same structure: JSON array with "User" and "AI" keys
+
+        Do not copy the example's specific content. Return ONLY the JSON array.
+        """
     
     try:
         formatted_prompt = ONE_SHOT_PROMPT.format(
             EXAMPLE_SCENARIO=example_conversation.get("scenario", ""),
             EXAMPLE_ACTOR=example_conversation.get("actor_prompt", ""),
             EXAMPLE_CONVERSATION=example_conversation.get("conversation", ""),
-            NEW_SCENARIO=scenario_details,
+            NEW_SCENARIO=working_scenario,
             NEW_ACTOR=actor_prompt
         )
         
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert at learning from examples to create test conversations where AI plays the specified character role. Always respond with valid JSON only. Use standard ASCII punctuation: straight quotes (\") and regular apostrophes (') only. Do not use curly quotes, em dashes, or other Unicode characters."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert at creating test conversations that match specific scenarios and test specific skills. Learn structure from examples but create content 100% specific to the new scenario. Always respond with valid JSON only. Use standard ASCII punctuation."
+                },
                 {"role": "user", "content": formatted_prompt}
             ],
             temperature=0.6
@@ -159,4 +412,3 @@ def generateTestData(scenario_details: str, actor_prompt: str, example_conversat
             "num_pairs": 0,
             "error": str(e)
         }
-    

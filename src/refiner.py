@@ -2,7 +2,7 @@ import logging
 import json
 from openai import OpenAI
 from dotenv import load_dotenv
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 load_dotenv()
 client = OpenAI()
@@ -96,52 +96,80 @@ def extract_refinement_feedback(evaluation_results: Dict) -> Dict:
 
 ## Refinement functions for Actor / Critic / Test Data ##
 
-def refine_actor_prompt(actor_prompt: str, scenario_details: str, feedback: Dict, golden_example: Dict) -> Dict:
-    """ Refine Actor Prompt based on evaluation feedback """
+def refine_actor_prompt(
+    actor_prompt: str, 
+    scenario_details: str, 
+    feedback: Dict,
+    selected_preview: Optional[Dict] = None
+) -> Dict:
+    """
+    Refine Actor Prompt based on evaluation feedback and preview requirements.
+    """
 
     try:
+        # Build preview context if available
+        preview_context = ""
+        if selected_preview:
+            preview_context = f"""
+            SELECTED PREVIEW REQUIREMENTS (MUST MAINTAIN):
+            Title: {selected_preview.get('title', '')}
+            Description: {selected_preview.get('description', '')}
+            Skills to Demonstrate: {', '.join(selected_preview.get('skills_tested', []))}
+
+            CRITICAL: The refined prompt must prepare the character to demonstrate ALL these skills in the context of this specific scenario.
+            """
+        
         ACTOR_REFINEMENT_PROMPT = f"""
         You are an expert at refining AI simulation actor prompts based on evaluation feedback.
-        
+
         CURRENT ACTOR PROMPT TO REFINE:
         {actor_prompt}
-        
+
         SCENARIO DETAILS:
         {scenario_details}
-        
-        GOLDEN EXAMPLE FOR REFERENCE:
-        SCENARIO: {golden_example.get('scenario', 'N/A')}
-        ACTOR PROMPT: {golden_example.get('actor_prompt', 'N/A')}
-        
-        EVALUATION FEEDBACK:
-        Current Score: {feedback['current_score']}/10 (Target: {feedback['target_score']}/10)
+        {preview_context}
+
+        EVALUATION FEEDBACK (Score: {feedback['current_score']}/10, Target: {feedback['target_score']}/10):
         Priority: {feedback['priority']}
-        
+
         IDENTIFIED ISSUES:
-        {feedback['all_issues']}
-        
+        {chr(10).join(f"• {issue}" for issue in feedback['all_issues'])}
+
         IMPROVEMENT SUGGESTIONS:
         {feedback['improvement_suggestions']}
-        
-        REFINEMENT INSTRUCTIONS:
-        1. Address ALL identified issues systematically
-        2. Implement ALL improvement suggestions where applicable
-        3. Enhance character definition completeness and depth
-        4. Improve scenario integration and coverage
-        5. Clarify instructions and behavioral guidelines
-        6. Match or exceed golden example quality standards
-        7. Ensure adequate length and descriptiveness
-        8. Maintain professional tone and clarity
-        
-        CRITICAL: Generate a refined actor prompt that addresses all feedback while maintaining the core character identity and scenario context.
-        
-        Return ONLY the refined actor prompt text, no additional commentary or formatting.
+
+        REFINEMENT TASK:
+        Your job is to REFINE the existing actor prompt by:
+
+        1. **Fix ALL identified issues** - Address each problem systematically
+        2. **Implement ALL improvement suggestions** - Apply each recommendation
+        3. **Maintain core character identity** - Don't change the fundamental character
+        4. **Enhance detail and depth** - Add missing information where needed
+        5. **Improve clarity and structure** - Make instructions more specific
+        6. **Keep professional tone** - Maintain business-appropriate language
+        {f'''
+        7. **Ensure preview alignment** - Character must fit the preview scenario
+        8. **Cover all preview skills** - Include guidance for demonstrating each skill:
+        {chr(10).join(f"   • {skill}" for skill in selected_preview.get('skills_tested', []))}
+        ''' if selected_preview else ''}
+
+        CRITICAL RULES:
+        - Keep what works well in the current prompt
+        - Only fix what the feedback identifies as problems
+        - Add what the feedback suggests is missing
+        - Don't remove important existing content
+        - Maintain the character's core identity
+
+        Return ONLY the refined actor prompt text, no commentary or formatting.
         """
 
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert prompt refinement specialist. Generate improved actor prompts that address all evaluation feedback while maintaining quality and clarity."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert prompt refinement specialist. Fix identified issues while maintaining the core character and scenario alignment."
+                },
                 {"role": "user", "content": ACTOR_REFINEMENT_PROMPT}
             ],
             temperature=0.3
@@ -161,55 +189,70 @@ def refine_actor_prompt(actor_prompt: str, scenario_details: str, feedback: Dict
             "error": str(e)
         }
 
-def refine_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_details: str, feedback: Dict, golden_example: Dict) -> Dict:
-    """ Refine Critic Prompt based on evaluation feedback """
+def refine_critic_prompt(
+    critic_prompt: str, 
+    actor_prompt: str, 
+    scenario_details: str, 
+    feedback: Dict,
+    selected_preview: Optional[Dict] = None
+) -> Dict:
+    """Refine Critic Prompt based on feedback"""
     
     try:
+        preview_context = ""
+        if selected_preview:
+            preview_context = f"""
+            SELECTED PREVIEW SKILLS (MUST EVALUATE):
+            {', '.join(selected_preview.get('skills_tested', []))}
+
+            CRITICAL: The refined critic must include evaluation criteria for ALL these skills.
+            """
+        
         CRITIC_REFINEMENT_PROMPT = f"""
         You are an expert at refining AI simulation critic prompts based on evaluation feedback.
-        
+
         CURRENT CRITIC PROMPT TO REFINE:
         {critic_prompt}
-        
-        CORRESPONDING ACTOR PROMPT:
+
+        CORRESPONDING ACTOR PROMPT (for context):
         {actor_prompt}
-        
+
         SCENARIO DETAILS:
         {scenario_details}
-        
-        GOLDEN EXAMPLE FOR REFERENCE:
-        SCENARIO: {golden_example.get('scenario', 'N/A')}
-        CRITIC PROMPT: {golden_example.get('critic_prompt', 'N/A')}
-        
-        EVALUATION FEEDBACK:
-        Current Score: {feedback['current_score']}/10 (Target: {feedback['target_score']}/10)
+        {preview_context}
+
+        EVALUATION FEEDBACK (Score: {feedback['current_score']}/10, Target: {feedback['target_score']}/10):
         Priority: {feedback['priority']}
-        
+
         IDENTIFIED ISSUES:
-        {feedback['all_issues']}
-        
+        {chr(10).join(f"• {issue}" for issue in feedback['all_issues'])}
+
         IMPROVEMENT SUGGESTIONS:
-        {feedback['improvement_suggestions']}
-        
-        REFINEMENT INSTRUCTIONS:
-        1. Address ALL identified issues systematically
-        2. Implement ALL improvement suggestions where applicable
-        3. Enhance evaluation framework completeness
-        4. Improve role understanding and scenario context coverage
-        5. Strengthen refinement guidance quality
-        6. Add specific evaluation criteria and examples
-        7. Ensure comprehensive assessment methodology
-        8. Match or exceed golden example standards
-        
-        CRITICAL: Generate a refined critic prompt that addresses all feedback while maintaining alignment with the actor prompt and scenario context.
-        
-        Return ONLY the refined critic prompt text, no additional commentary or formatting.
+        {chr(10).join(f"• {suggestion}" for suggestion in feedback['improvement_suggestions'])}
+
+        REFINEMENT TASK:
+        Refine the critic prompt by:
+
+        1. **Fix ALL identified issues** - Address each evaluation problem
+        2. **Implement ALL improvement suggestions** - Apply recommendations
+        3. **Add missing evaluation criteria** - Include what's lacking
+        4. **Improve assessment clarity** - Make evaluation guidelines specific
+        5. **Maintain alignment with actor** - Evaluate what actor is supposed to do
+        {f'''
+        6. **Add evaluation criteria for preview skills** - Must assess:
+        {chr(10).join(f"   • {skill}" for skill in selected_preview.get('skills_tested', []))}
+        ''' if selected_preview else ''}
+
+        Return ONLY the refined critic prompt text, no commentary.
         """
 
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert prompt refinement specialist. Generate improved critic prompts that address all evaluation feedback while maintaining assessment quality."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert prompt refinement specialist. Fix evaluation framework issues while ensuring comprehensive skill assessment."
+                },
                 {"role": "user", "content": CRITIC_REFINEMENT_PROMPT}
             ],
             temperature=0.3
@@ -229,75 +272,90 @@ def refine_critic_prompt(critic_prompt: str, actor_prompt: str, scenario_details
             "error": str(e)
         }
 
-def refine_test_data(test_data: List[Dict], actor_prompt: str, scenario_details: str, feedback: Dict, golden_conversation: Dict) -> Dict:
-    """ Refine Test Data based on evaluation feedback """
+def refine_test_data(
+    test_data: List[Dict], 
+    actor_prompt: str, 
+    scenario_details: str, 
+    feedback: Dict,
+    selected_preview: Optional[Dict] = None
+) -> Dict:
+    """Refine Test Data based on feedback"""
     
     try:
+        preview_context = ""
+        if selected_preview:
+            preview_context = f"""
+            SELECTED PREVIEW SKILLS (MUST TEST):
+            {', '.join(selected_preview.get('skills_tested', []))}
+
+            CRITICAL: Conversations must create situations that REQUIRE demonstrating these skills.
+            """
+        
         TEST_DATA_REFINEMENT_PROMPT = f"""
         You are an expert at refining AI simulation test conversations based on evaluation feedback.
-        
+
         CURRENT TEST CONVERSATION TO REFINE:
         {test_data}
-        
-        ACTOR PROMPT FOR CONTEXT:
+
+        ACTOR PROMPT (character context):
         {actor_prompt}
-        
+
         SCENARIO DETAILS:
         {scenario_details}
-        
-        GOLDEN CONVERSATION EXAMPLE FOR REFERENCE:
-        SCENARIO: {golden_conversation.get('scenario', 'N/A')}
-        CONVERSATION: {golden_conversation.get('conversation', [])}
-        
+        {preview_context}
+
         EVALUATION FEEDBACK:
         Test Data Score: {feedback['test_data_score']}/10
         Character Consistency Score: {feedback['character_consistency_score']}/10
         Target Score: {feedback['target_score']}/10
         Priority: {feedback['priority']}
-        
+
+        CRITICAL CHARACTER FAILURES:
+        {chr(10).join(f"• Turn {f.get('turn_number', '?')}: {f.get('issue_description', 'issue')}" for f in feedback.get('critical_failures', []))}
+
         IDENTIFIED ISSUES:
-        {feedback['all_issues']}
-        
+        {chr(10).join(f"• {issue}" for issue in feedback['all_issues'])}
+
         IMPROVEMENT SUGGESTIONS:
-        {feedback['improvement_suggestions']}
-        
-        CRITICAL CHARACTER CONSISTENCY FAILURES:
-        {feedback['critical_failures']}
-        
-        REFINEMENT INSTRUCTIONS:
-        1. FIX ALL critical character consistency failures
-        2. Ensure AI messages are from the actor character's perspective throughout
-        3. Address ALL identified issues systematically
-        4. Implement ALL improvement suggestions where applicable
-        5. Improve role assignment accuracy and perspective maintenance
-        6. Enhance conversation structure and flow
-        7. Strengthen content quality and scenario coverage
-        8. Ensure exactly 10 conversation pairs (20 turns)
-        9. Maintain professional dialogue and business context
-        10. Match or exceed golden example quality standards
-        
-        CRITICAL: The AI character must consistently speak AS the character defined in the actor prompt, not as the other party.
-        
-        Return the refined conversation as a JSON array of exactly 10 conversation pairs in this format:
+        {chr(10).join(f"• {suggestion}" for suggestion in feedback['improvement_suggestions'])}
+
+        REFINEMENT TASK:
+        Refine the test conversations by:
+
+        1. **Fix ALL character consistency failures** - AI must speak AS the character
+        2. **Address ALL identified issues** - Fix each problem systematically
+        3. **Implement ALL improvement suggestions** - Apply recommendations
+        4. **Maintain  10 or more than 10 conversation pairs**
+        5. **Improve dialogue realism** - Make conversations natural and professional
+        6. **Ensure proper role assignment** - User = other party, AI = actor character
+        {f'''
+        7. **Test ALL preview skills** - Create situations requiring:
+        {chr(10).join(f"   • {skill}" for skill in selected_preview.get('skills_tested', []))}
+        ''' if selected_preview else ''}
+
+        CRITICAL: AI character must consistently speak FROM the actor's perspective, not as the other party.
+
+        Return ONLY the JSON array of 10 conversation pairs, no commentary:
         [
-        {{"User": "message from other party", "AI": "response from actor character"}},
-        {{"User": "message from other party", "AI": "response from actor character"}},
+        {{"User": "...", "AI": "..."}},
         ...
         ]
-        
-        Return ONLY the JSON array, no additional commentary or formatting.
         """
     
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert conversation refinement specialist. Generate improved test conversations that address all evaluation feedback while maintaining character consistency and professional quality. Always respond with valid JSON only. Use standard ASCII punctuation: straight quotes (\") and regular apostrophes (') only. Do not use curly quotes, em dashes, or other Unicode characters."},
+                {
+                    "role": "system", 
+                    "content": "You are an expert conversation refinement specialist. Fix issues while maintaining character consistency and skill testing. Always return valid JSON only with ASCII punctuation."
+                },
                 {"role": "user", "content": TEST_DATA_REFINEMENT_PROMPT}
             ],
             temperature=0.4
         )
         refined_conversation_text = response.choices[0].message.content.strip()
-        # Clean and parse JSON
+        
+        # Clean JSON
         if refined_conversation_text.startswith('```json'):
             refined_conversation_text = refined_conversation_text[7:]
         if refined_conversation_text.startswith('```'):
@@ -320,7 +378,7 @@ def refine_test_data(test_data: List[Dict], actor_prompt: str, scenario_details:
             "error": str(e)
         }
 
-def execute_refinement_process(prompts: Dict, test_data: Dict, evaluation_results: Dict, scenario_details: str, golden_example: Dict, golden_conversation: Dict, evaluate_func, max_iterations: int = 3) -> Dict:
+def execute_refinement_process(prompts: Dict, test_data: Dict, evaluation_results: Dict, scenario_details: str, golden_example: Dict, golden_conversation: Dict, evaluate_func, max_iterations: int = 3, selected_preview: Optional[Dict] = None) -> Dict:
     """ Execute iterative refinement process based on evaluation results """
     
     logger.info("Stage 4: Refinement process started.")
@@ -358,7 +416,7 @@ def execute_refinement_process(prompts: Dict, test_data: Dict, evaluation_result
                 current_prompts["actor_prompt"],
                 scenario_details,
                 feedback["actor_feedback"],
-                golden_example
+                selected_preview
             )
             if actor_refinement["success"]:
                 current_prompts["actor_prompt"] = actor_refinement["refined_prompt"]
@@ -376,7 +434,7 @@ def execute_refinement_process(prompts: Dict, test_data: Dict, evaluation_result
                 current_prompts["actor_prompt"], 
                 scenario_details,
                 feedback["critic_feedback"],
-                golden_example
+                selected_preview
             )
             if critic_refinement["success"]:
                 current_prompts["critic_prompt"] = critic_refinement["refined_prompt"]
@@ -397,7 +455,7 @@ def execute_refinement_process(prompts: Dict, test_data: Dict, evaluation_result
                 current_prompts["actor_prompt"],  
                 scenario_details,
                 feedback["test_data_feedback"],
-                golden_conversation
+                selected_preview
             )
             if test_data_refinement["success"]:
                 current_test_data["test_data"] = test_data_refinement["refined_conversation"]
@@ -415,8 +473,10 @@ def execute_refinement_process(prompts: Dict, test_data: Dict, evaluation_result
             current_test_data,
             scenario_details,
             golden_example,
-            golden_conversation
+            golden_conversation,
+            selected_preview
         )
+        logger.info(f"New Evaluation Results: {current_evaluation.get('overall_quality_summary', {})}")
         
         if current_evaluation["evaluation_success"]:
             new_summary = current_evaluation["overall_quality_summary"]
