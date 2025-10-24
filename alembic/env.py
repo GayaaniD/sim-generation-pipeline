@@ -1,22 +1,24 @@
+import os
 from logging.config import fileConfig
+
 import sqlalchemy
-from sqlalchemy import URL
+from sqlalchemy import URL, engine_from_config, pool
+
 from alembic import context
 from config.settings import get_settings
 
-# Alembic Config object
-config = context.config
-
-# Load environment settings
 settings = get_settings()
+
+# this is the Alembic Config object, which provides
+# access to the values within the .ini file in use.
+config = context.config
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 # if config.config_file_name is not None:
-    # fileConfig(config.config_file_name)
+#     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
+# add your model's MetaData object here for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 target_metadata = None
@@ -27,7 +29,18 @@ target_metadata = None
 # ... etc.
 
 
-def run_migrations_offline():
+def run_migrations_offline() -> None:
+    """Run migrations in 'offline' mode.
+
+    This configures the context with just a URL
+    and not an Engine, though an Engine is acceptable
+    here as well.  By skipping the Engine creation
+    we don't even need a DBAPI to be available.
+
+    Calls to context.execute() here emit the given string to the
+    script output.
+
+    """
     db_uri = URL.create(
         drivername="postgresql+psycopg2",
         username=settings.pg_username,
@@ -47,7 +60,14 @@ def run_migrations_offline():
     with context.begin_transaction():
         context.run_migrations()
 
-def run_migrations_online():
+
+def run_migrations_online() -> None:
+    """Run migrations in 'online' mode.
+
+    In this scenario we need to create an Engine
+    and associate a connection with the context.
+
+    """
     db_uri = URL.create(
         drivername="postgresql+psycopg2",
         username=settings.pg_username,
@@ -57,6 +77,9 @@ def run_migrations_online():
         database=settings.pg_dbname,
     )
 
+    if db_uri is None:
+        raise ValueError("No database URI set. Check your .env file.")
+
     connectable = sqlalchemy.create_engine(
         db_uri,
         client_encoding="utf8",
@@ -64,7 +87,11 @@ def run_migrations_online():
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+        )
+
         with context.begin_transaction():
             context.run_migrations()
 
