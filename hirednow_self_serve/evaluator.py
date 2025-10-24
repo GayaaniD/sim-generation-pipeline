@@ -1,16 +1,16 @@
 import json
-import logging
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from src.utils import extract_character_info
+from hirednow_self_serve.config.logging import get_logger
+from hirednow_self_serve.utils import extract_character_info
 
 load_dotenv()
 client = OpenAI()
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def evaluate_actor_prompt(

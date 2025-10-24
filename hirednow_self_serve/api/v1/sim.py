@@ -1,6 +1,5 @@
 """Simulation endpoints for the Auto Simulation Creation API."""
 
-import logging
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -10,16 +9,13 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from pipeline import SimulationPipeline
-from src.chat_refiner import execute_chat_refinement
-from src.database import (
-    get_simulation_for_chat,
-    save_chat_refinement,
-    save_pipeline_result,
-)
-from src.prompt_and_test_data_generator import generate_previews_parallel
+from hirednow_self_serve.chat_refiner import execute_chat_refinement
+from hirednow_self_serve.config.logging import get_logger
+from hirednow_self_serve.database import get_simulation_for_chat, save_chat_refinement, save_pipeline_result
+from hirednow_self_serve.pipeline import SimulationPipeline
+from hirednow_self_serve.prompt_and_test_data_generator import generate_previews_parallel
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class PreviewGenerationRequest(BaseModel):
@@ -97,7 +93,7 @@ class ChatRefinementResponse(BaseModel):
 
 
 # ROUTER SETUP
-router = APIRouter(prefix="/sim-generator", tags=["Generate Simulations"])
+router = APIRouter()
 _pipeline = SimulationPipeline()
 
 
@@ -208,7 +204,7 @@ async def create_simulation_from_text(payload: SimulationRequest) -> SimulationR
 
 
 @router.post(
-    "/refine-sim-chat",
+    "/refine",
     response_model=ChatRefinementResponse,
     summary="Refine simulation with user feedback",
 )

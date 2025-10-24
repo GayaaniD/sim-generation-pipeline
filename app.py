@@ -1,23 +1,30 @@
 """FastAPI application exposing the simulation pipeline with structured routing."""
 
-import logging
+import traceback
+from contextlib import asynccontextmanager
+from pathlib import Path
 
-import uvicorn
+from alembic.command import upgrade as alembic_upgrade
+from alembic.config import Config as AlembicConfig
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette import status
 
-from sim_router import router as simulations_router
-from sim_router import runtime_error_handler
+from hirednow_self_serve.api.v1.api import api_router
+from hirednow_self_serve.config.logging import configure_logging, get_logger
+from hirednow_self_serve.config.settings import get_settings
+from hirednow_self_serve.db.database import DatabasePool
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-    handlers=[logging.StreamHandler()],
-)
-logger = logging.getLogger("auto_sim_api")
-logger.info("Logging initialized")
+configure_logging()
+logger = get_logger("auto_sim_api")
+
+
+def get_global_logger():
+    return logger
+
+
+settings = get_settings()
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -34,33 +41,71 @@ app = FastAPI(
 origins = ["*"]
 
 # Add CORS middleware to the application
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger = get_global_logger()
+    """Initialize and teardown the application server."""
+    # Run Alembic migrations during the startup phase
+    if settings.run_migrations_on_startup:
+        alembic_ini_path = (Path(__file__).parent / "alembic.ini").as_posix()
+
+        alembic_cfg = AlembicConfig(
+            str(alembic_ini_path),
+            attributes={"configure_logger": False},
+        )
+
+        logger.info("Attempting to run alembic migrations on startup...")
+        try:
+            alembic_upgrade(alembic_cfg, "head")
+        except Exception as e:
+            logger.error(f"Alembic migrations failed on startup due to exception: {e}")
+            logger.debug("Exception details:", exc_info=True)
+            raise
+
+        else:
+            logger.info("Successfully upgraded alembic migrations to the latest version.")
+
+        logger.info("Alembic migrations completed. Continuing with app startup.")
+
+    # Create a database connection pool
+    await DatabasePool.setup(logger=logger)
+
+    yield
+
+    # Close the database connection pool on shutdown
+    await DatabasePool.teardown()
 
 
 @app.middleware("http")
 async def error_handling_middleware(request: Request, call_next):
+    logger = get_global_logger()
     try:
         return await call_next(request)
-    except Exception as exc:
-        logger.exception("Unhandled exception while processing request")
+    except Exception as e:
+        # Capture the stack trace
+        stack_trace = traceback.format_exc()
+
+        # Log the error and the stack trace in JSON format
+        logger.error(f"Internal server error occurred: {str(e)}", exc_info=True)
+        logger.error(f"Stack trace:\n{stack_trace}")
+
+        # Return a JSON response with the stack trace
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
                 "detail": "Internal Server Error",
-                "error": str(exc),
+                "error": str(e),
+                "trace": stack_trace,
             },
         )
 
 
 @app.get("/")
-async def read_root():
-    return {"message": "Auto Simulation Creation API"}
+def read_root():
+    return {"message": "Hello World"}
 
 
 # Health check endpoint
@@ -70,8 +115,4 @@ async def health_check():
 
 
 # Include routers
-app.include_router(simulations_router, prefix="/api")
-app.add_exception_handler(RuntimeError, runtime_error_handler)
-
-if __name__ == "__main__":  # pragma: no cover - manual execution helper
-    uvicorn.run("app:app", host="0.0.0.0", port=4000, reload=True)
+app.include_router(api_router, prefix="/api")

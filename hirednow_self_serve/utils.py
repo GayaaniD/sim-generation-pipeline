@@ -1,14 +1,15 @@
 import json
-import logging
 from typing import Dict
 
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from hirednow_self_serve.config.logging import get_logger
+
 load_dotenv()
 client = OpenAI()
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 # HELPER FUNCTIONS FOR EXTRACTING CHARACTERS INVOLVED IN THE SCENARIO

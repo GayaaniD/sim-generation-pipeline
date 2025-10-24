@@ -4,17 +4,18 @@ Simple one-shot refinement with single LLM call
 """
 
 import json
-import logging
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict
 
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from hirednow_self_serve.config.logging import get_logger
+
 load_dotenv()
 client = OpenAI()
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def execute_chat_refinement(simulation_id: str, user_feedback: str, current_simulation: Dict) -> Dict:

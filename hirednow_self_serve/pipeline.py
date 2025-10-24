@@ -4,14 +4,15 @@ Takes a scenario as input and produces a complete, validated simulation as outpu
 """
 
 import json
-import logging
 import time
 from datetime import datetime
 from typing import Dict, Optional
 
-from data.golden_prompts import GOLDEN_PROMPT_EXAMPLES
-from data.golden_test_data import GOLDEN_CONV_EXAMPLE
-from src.evaluator import (
+
+from hirednow_self_serve.config.logging import get_logger
+from hirednow_self_serve.data.golden_prompts import GOLDEN_PROMPT_EXAMPLES
+from hirednow_self_serve.data.golden_test_data import GOLDEN_CONV_EXAMPLE
+from hirednow_self_serve.evaluator import (
     determine_refinement_need,
     evaluate_actor_prompt,
     evaluate_character_consistency,
@@ -19,12 +20,10 @@ from src.evaluator import (
     evaluate_test_data_quality,
     generate_quality_summary,
 )
+from hirednow_self_serve.prompt_and_test_data_generator import generatePrompt, generateTestData
+from hirednow_self_serve.refiner import execute_refinement_process
 
-# Modular components
-from src.prompt_and_test_data_generator import generatePrompt, generateTestData
-from src.refiner import execute_refinement_process
-
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class SimulationPipeline:

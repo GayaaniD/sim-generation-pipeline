@@ -4,14 +4,14 @@ Single unified table with version control for pipeline and chat refinements
 """
 
 import json
-import logging
 from typing import Dict, Optional
 
 from sqlalchemy import text
 
-from src.db_handler import get_database_engine
+from hirednow_self_serve.config.logging import get_logger
+from hirednow_self_serve.db_handler import get_database_engine
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # DATABASE CONNECTION
 _engine = None
@@ -70,23 +70,21 @@ def save_pipeline_result(pipeline_result: Dict) -> Dict:
 
     try:
         query = text("""
-            INSERT INTO sim_pipeline_results (
-                simulation_id, version, source_type,
-                scenario_details, selected_preview,
-                actor_prompt, critic_prompt, test_data,
-                quality_metrics, ready_for_production, pipeline_iterations_completed,
-                is_latest_version, parent_version, pipeline_execution_time
-            ) VALUES (
-                :simulation_id, 1, 'pipeline',
-                :scenario, :preview,
-                :actor, :critic, :test_data,
-                :quality, :ready, :iterations,
-                TRUE, NULL, :pipeline_execution_time
-            )
-            ON CONFLICT (simulation_id, version) DO UPDATE
-            SET updated_at = NOW()
-            RETURNING version
-        """)
+                     INSERT INTO sim_pipeline_results (simulation_id, version, source_type,
+                                                       scenario_details, selected_preview,
+                                                       actor_prompt, critic_prompt, test_data,
+                                                       quality_metrics, ready_for_production,
+                                                       pipeline_iterations_completed,
+                                                       is_latest_version, parent_version, pipeline_execution_time)
+                     VALUES (:simulation_id, 1, 'pipeline',
+                             :scenario, :preview,
+                             :actor, :critic, :test_data,
+                             :quality, :ready, :iterations,
+                             TRUE, NULL, :pipeline_execution_time)
+                     ON CONFLICT (simulation_id, version) DO UPDATE
+                         SET updated_at = NOW()
+                     RETURNING version
+                     """)
 
         result = conn.execute(
             query,
@@ -145,18 +143,18 @@ def get_simulation_for_chat(simulation_id: str) -> Optional[Dict]:
     try:
         # Only select fields needed for chat refinement
         query = text("""
-            SELECT 
-                simulation_id,
-                version,
-                scenario_details,
-                selected_preview,
-                actor_prompt,
-                critic_prompt,
-                test_data,
-                source_type
-            FROM sim_pipeline_results
-            WHERE simulation_id = :sim_id AND is_latest_version = TRUE
-        """)
+                     SELECT simulation_id,
+                            version,
+                            scenario_details,
+                            selected_preview,
+                            actor_prompt,
+                            critic_prompt,
+                            test_data,
+                            source_type
+                     FROM sim_pipeline_results
+                     WHERE simulation_id = :sim_id
+                       AND is_latest_version = TRUE
+                     """)
 
         result = conn.execute(query, {"sim_id": simulation_id})
         row = result.fetchone()
@@ -217,10 +215,11 @@ def save_chat_refinement(
     try:
         # Get current latest version
         query = text("""
-            SELECT version, scenario_details, selected_preview::text
-            FROM sim_pipeline_results
-            WHERE simulation_id = :sim_id AND is_latest_version = TRUE
-        """)
+                     SELECT version, scenario_details, selected_preview::text
+                     FROM sim_pipeline_results
+                     WHERE simulation_id = :sim_id
+                       AND is_latest_version = TRUE
+                     """)
         result = conn.execute(query, {"sim_id": simulation_id})
         row = result.fetchone()
 
@@ -236,28 +235,26 @@ def save_chat_refinement(
 
         # Mark old version as not latest
         update_query = text("""
-            UPDATE sim_pipeline_results
-            SET is_latest_version = FALSE
-            WHERE simulation_id = :sim_id AND version = :version
-        """)
+                            UPDATE sim_pipeline_results
+                            SET is_latest_version = FALSE
+                            WHERE simulation_id = :sim_id
+                              AND version = :version
+                            """)
         conn.execute(update_query, {"sim_id": simulation_id, "version": current_version})
 
         # Insert new version
         insert_query = text("""
-            INSERT INTO sim_pipeline_results (
-                simulation_id, version, source_type,
-                scenario_details, selected_preview,
-                actor_prompt, critic_prompt, test_data,
-                user_feedback, changes_summary, components_modified,
-                is_latest_version, parent_version
-            ) VALUES (
-                :sim_id, :version, 'chat_refinement',
-                :scenario, :preview,
-                :actor, :critic, :test_data,
-                :feedback, :summary, :components,
-                TRUE, :parent
-            )
-        """)
+                            INSERT INTO sim_pipeline_results (simulation_id, version, source_type,
+                                                              scenario_details, selected_preview,
+                                                              actor_prompt, critic_prompt, test_data,
+                                                              user_feedback, changes_summary, components_modified,
+                                                              is_latest_version, parent_version)
+                            VALUES (:sim_id, :version, 'chat_refinement',
+                                    :scenario, :preview,
+                                    :actor, :critic, :test_data,
+                                    :feedback, :summary, :components,
+                                    TRUE, :parent)
+                            """)
 
         preview_value = selected_preview
         if isinstance(selected_preview, dict):
