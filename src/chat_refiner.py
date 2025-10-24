@@ -5,10 +5,11 @@ Simple one-shot refinement with single LLM call
 
 import json
 import logging
-from typing import Dict, Optional
-from openai import OpenAI
-from dotenv import load_dotenv
 from datetime import datetime
+from typing import Dict, Optional
+
+from dotenv import load_dotenv
+from openai import OpenAI
 
 load_dotenv()
 client = OpenAI()
@@ -16,42 +17,38 @@ client = OpenAI()
 logger = logging.getLogger(__name__)
 
 
-def execute_chat_refinement(
-    simulation_id: str,
-    user_feedback: str,
-    current_simulation: Dict
-) -> Dict:
+def execute_chat_refinement(simulation_id: str, user_feedback: str, current_simulation: Dict) -> Dict:
     """
     Execute chat-based refinement with a single LLM call.
-    
+
     Args:
         simulation_id: ID of simulation to refine
         user_feedback: User's refinement request
         current_simulation: Current simulation state from DB
-        
+
     Returns:
         Dict with refined simulation and change details
     """
-    
+
     logger.info(f"Starting chat refinement for {simulation_id}")
-    
+
     # Extract simulation components
     scenario_details = current_simulation.get("scenario", "")
     selected_preview = current_simulation.get("selected_preview")
     actor_prompt = current_simulation.get("actor_prompt", "")
     critic_prompt = current_simulation.get("critic_prompt", "")
     test_data = current_simulation.get("test_data", [])
-    
+
     # Build preview context if available
     preview_context = ""
     if selected_preview:
         preview_context = f"""
         PREVIEW CONTEXT (for reference):
-        Title: {selected_preview.get('title', '')}
-        Description: {selected_preview.get('description', '')}
-        Skills to Test: {', '.join(selected_preview.get('skills_tested', []))}
+        Title: {selected_preview.get("title", "")}
+        Description: {selected_preview.get("description", "")}
+        Skills to Test: {", ".join(selected_preview.get("skills_tested", []))}
         """
-    
+
     REFINEMENT_PROMPT = f"""
         You are an expert simulation refinement assistant. You will receive a complete simulation and user feedback, then return an improved version.
 
@@ -110,7 +107,7 @@ def execute_chat_refinement(
 
         CRITICAL: Return ONLY valid JSON. Use straight quotes (") only, no curly quotes or special characters.
         """
-    
+
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
@@ -119,51 +116,49 @@ def execute_chat_refinement(
                     "role": "system",
                     "content": """You are an expert simulation refinement assistant. 
 You analyze user feedback and intelligently update simulation components.
-Always return valid JSON only with proper formatting and ASCII punctuation."""
+Always return valid JSON only with proper formatting and ASCII punctuation.""",
                 },
-                {"role": "user", "content": REFINEMENT_PROMPT}
+                {"role": "user", "content": REFINEMENT_PROMPT},
             ],
-            temperature=0.4
+            temperature=0.4,
         )
-        
+
         refinement_text = response.choices[0].message.content.strip()
         # Clean JSON
-        if refinement_text.startswith('```json'):
+        if refinement_text.startswith("```json"):
             refinement_text = refinement_text[7:]
-        if refinement_text.startswith('```'):
+        if refinement_text.startswith("```"):
             refinement_text = refinement_text[3:]
-        if refinement_text.endswith('```'):
+        if refinement_text.endswith("```"):
             refinement_text = refinement_text[:-3]
-        
+
         refinement_result = json.loads(refinement_text.strip())
-        
+
         # Build updated simulation
         updated_simulation = current_simulation.copy()
         updated_simulation["actor_prompt"] = refinement_result["actor_prompt"]
         updated_simulation["critic_prompt"] = refinement_result["critic_prompt"]
         updated_simulation["test_data"] = refinement_result["test_data"]
         updated_simulation["updated_at"] = datetime.now().isoformat()
-        
+
         changes_made = refinement_result["changes_made"]
-        
-        logger.info(
-            f"Chat refinement completed. Modified: {changes_made['components_modified']}"
-        )
-        
+
+        logger.info(f"Chat refinement completed. Modified: {changes_made['components_modified']}")
+
         return {
             "success": True,
             "updated_simulation": updated_simulation,
             "changes_made": changes_made,
-            "error": None
+            "error": None,
         }
-        
+
     except json.JSONDecodeError as e:
         logger.exception("Failed to parse refinement JSON")
         return {
             "success": False,
             "updated_simulation": None,
             "changes_made": {},
-            "error": f"JSON parsing error: {str(e)}"
+            "error": f"JSON parsing error: {str(e)}",
         }
     except Exception as e:
         logger.exception("Chat refinement failed")
@@ -171,5 +166,5 @@ Always return valid JSON only with proper formatting and ASCII punctuation."""
             "success": False,
             "updated_simulation": None,
             "changes_made": {},
-            "error": str(e)
+            "error": str(e),
         }

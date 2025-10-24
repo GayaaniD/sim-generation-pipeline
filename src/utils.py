@@ -1,21 +1,22 @@
-
-from openai import OpenAI
-from dotenv import load_dotenv
-from typing import Dict
 import json
 import logging
+from typing import Dict
+
+from dotenv import load_dotenv
+from openai import OpenAI
 
 load_dotenv()
 client = OpenAI()
 
 logger = logging.getLogger(__name__)
 
-# HELPER FUNCTIONS FOR EXTRACTING CHARACTERS INVOLVED IN THE SCENARIO 
+
+# HELPER FUNCTIONS FOR EXTRACTING CHARACTERS INVOLVED IN THE SCENARIO
 def extract_character_info(actor_prompt: str) -> Dict:
     """Extract character name and role from actor prompt using LLM"""
 
     logger.info("Extracting character information...")
-    
+
     CHARACTER_EXTRACTION_PROMPT = f"""
     Extract the character name and role from this actor prompt.
     
@@ -36,32 +37,31 @@ def extract_character_info(actor_prompt: str) -> Dict:
     
     If any information is not clearly specified, use "Unknown" for that field.
     """
-    
+
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are an expert at extracting character information from prompts. Always respond with valid JSON only."},
-                {"role": "user", "content": CHARACTER_EXTRACTION_PROMPT}
+                {
+                    "role": "system",
+                    "content": "You are an expert at extracting character information from prompts. Always respond with valid JSON only.",
+                },
+                {"role": "user", "content": CHARACTER_EXTRACTION_PROMPT},
             ],
-            temperature=0.1
+            temperature=0.1,
         )
-        
+
         extraction_text = response.choices[0].message.content.strip()
-        if extraction_text.startswith('```json'):
+        if extraction_text.startswith("```json"):
             extraction_text = extraction_text[7:]
-        if extraction_text.startswith('```'):
+        if extraction_text.startswith("```"):
             extraction_text = extraction_text[3:]
-        if extraction_text.endswith('```'):
+        if extraction_text.endswith("```"):
             extraction_text = extraction_text[:-3]
 
         character_info = json.loads(extraction_text.strip())
         logger.info(f"Extracted character info: {character_info}")
-        return {
-            "success": True,
-            "character_info": character_info,
-            "error": None
-        } 
+        return {"success": True, "character_info": character_info, "error": None}
     except Exception as e:
         logger.error(f"Character extraction failed: {e}")
         return {
@@ -70,7 +70,7 @@ def extract_character_info(actor_prompt: str) -> Dict:
                 "character_name": "Character",
                 "character_role": "Professional",
                 "company": "Unknown",
-                "character_summary": "AI Character"
+                "character_summary": "AI Character",
             },
-            "error": str(e)
+            "error": str(e),
         }

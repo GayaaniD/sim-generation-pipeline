@@ -1,30 +1,28 @@
-from openai import OpenAI
-from dotenv import load_dotenv
-from typing import Optional,Dict
-import json
 import concurrent.futures
+import json
+from typing import Dict, Optional
+
+from dotenv import load_dotenv
+from openai import OpenAI
 
 load_dotenv()
 client = OpenAI()
 
+
 # PREVIEW GENERATION
-def generate_single_preview(
-    scenario_details: str, 
-    temperature: float, 
-    preview_id: str
-) -> Dict:
+def generate_single_preview(scenario_details: str, temperature: float, preview_id: str) -> Dict:
     """
     Generate a single scenario preview with specific temperature.
-    
+
     Args:
         scenario_details: Base scenario description from user
         temperature: GPT temperature (0.5, 0.7, 0.9)
         preview_id: Unique identifier for this preview
-    
+
     Returns:
         Dict with success, preview data, and error
     """
-    
+
     PREVIEW_GENERATION_PROMPT = f"""
 You are an expert at creating diverse simulation scenario previews.
 
@@ -53,56 +51,46 @@ Example for context "customer service training":
     "skills_tested": ["Conflict resolution", "Empathy & active listening", "Policy adherence"]
 }}"
 """
-    
+
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {
                     "role": "system",
-                    "content": "You are an expert scenario preview generator for professional simulations. Always respond with valid JSON only. Use standard ASCII punctuation."
+                    "content": "You are an expert scenario preview generator for professional simulations. Always respond with valid JSON only. Use standard ASCII punctuation.",
                 },
-                {
-                    "role": "user",
-                    "content": PREVIEW_GENERATION_PROMPT
-                }
+                {"role": "user", "content": PREVIEW_GENERATION_PROMPT},
             ],
-            temperature=temperature
+            temperature=temperature,
         )
-        
+
         preview_text = response.choices[0].message.content.strip()
-        
+
         # Clean JSON formatting
-        if preview_text.startswith('```json'):
+        if preview_text.startswith("```json"):
             preview_text = preview_text[7:]
-        if preview_text.startswith('```'):
+        if preview_text.startswith("```"):
             preview_text = preview_text[3:]
-        if preview_text.endswith('```'):
+        if preview_text.endswith("```"):
             preview_text = preview_text[:-3]
-        
+
         preview_data = json.loads(preview_text.strip())
-        
+
         # Add preview_id
         preview_data["preview_id"] = preview_id
-    
-        return {
-            "success": True,
-            "preview": preview_data,
-            "error": None
-        }
-        
+
+        return {"success": True, "preview": preview_data, "error": None}
+
     except json.JSONDecodeError as e:
         return {
             "success": False,
             "preview": None,
-            "error": f"JSON parsing error: {str(e)}"
+            "error": f"JSON parsing error: {str(e)}",
         }
     except Exception as e:
-        return {
-            "success": False,
-            "preview": None,
-            "error": str(e)
-        }
+        return {"success": False, "preview": None, "error": str(e)}
+
 
 def generate_previews_parallel(scenario_details: str) -> Dict:
     temperatures = [0.5, 0.7, 0.9]
@@ -112,10 +100,7 @@ def generate_previews_parallel(scenario_details: str) -> Dict:
     errors = []
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-        futures = [
-            executor.submit(generate_single_preview, scenario_details, temp, pid)
-            for temp, pid in zip(temperatures, preview_ids)
-        ]
+        futures = [executor.submit(generate_single_preview, scenario_details, temp, pid) for temp, pid in zip(temperatures, preview_ids)]
         for future in concurrent.futures.as_completed(futures):
             result = future.result()
             if result["success"]:
@@ -130,29 +115,26 @@ def generate_previews_parallel(scenario_details: str) -> Dict:
 
     return {"success": True, "previews": previews, "errors": errors}
 
+
 # Prompt Generation : One-Shot Single Generation (WITH PREVIEW SUPPORT)
-def generatePrompt(
-    scenario_details: str,
-    example: Dict = None,
-    selected_preview: Optional[Dict] = None
-) -> dict:
+def generatePrompt(scenario_details: str, example: Dict = None, selected_preview: Optional[Dict] = None) -> dict:
     """
     Generate actor and critic prompts with preview-aware instructions.
     """
-    
+
     # Build enhanced scenario if preview is provided
     if selected_preview:
         enhanced_scenario = f"""
         BASE CONTEXT: {scenario_details}
 
-        SELECTED SCENARIO: {selected_preview.get('title', '')}
-        {selected_preview.get('description', '')}
+        SELECTED SCENARIO: {selected_preview.get("title", "")}
+        {selected_preview.get("description", "")}
 
         CRITICAL SKILLS TO TEST (MUST be emphasized in prompts):
-        {chr(10).join(f"- {skill}" for skill in selected_preview.get('skills_tested', []))}
+        {chr(10).join(f"- {skill}" for skill in selected_preview.get("skills_tested", []))}
         """
         working_scenario = enhanced_scenario
-        
+
         # Preview-aware prompt (different structure)
         ONE_SHOT_SINGLE_PROMPT = """
         You are an expert Prompt generator. Learn from the following example's STYLE and STRUCTURE, but adapt it to the NEW scenario's specifics.
@@ -222,27 +204,27 @@ def generatePrompt(
         * [Second instruction point]
         * [Continue with additional detailed points...]
         """
-    
+
     try:
         formatted_prompt = ONE_SHOT_SINGLE_PROMPT.format(
             EXAMPLE_SCENARIO=example.get("scenario", ""),
             EXAMPLE_ACTOR_PROMPT=example.get("actor_prompt", ""),
             EXAMPLE_CRITIC_PROMPT=example.get("critic_prompt", ""),
-            NEW_SCENARIO=working_scenario
+            NEW_SCENARIO=working_scenario,
         )
-        
+
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {
-                    "role": "system", 
-                    "content": "You are an expert Prompt generator. When given a specific scenario with skills to test, you MUST create prompts that directly address that scenario and those skills. Learn structure from examples but adapt content completely to the new scenario."
+                    "role": "system",
+                    "content": "You are an expert Prompt generator. When given a specific scenario with skills to test, you MUST create prompts that directly address that scenario and those skills. Learn structure from examples but adapt content completely to the new scenario.",
                 },
-                {"role": "user", "content": formatted_prompt}
+                {"role": "user", "content": formatted_prompt},
             ],
-            temperature=0.6
+            temperature=0.6,
         )
-        
+
         response_content = response.choices[0].message.content.strip()
         parts = response_content.split("CRITIC_PROMPT:")
 
@@ -254,7 +236,7 @@ def generatePrompt(
                 "success": True,
                 "actor_prompt": actor_part,
                 "critic_prompt": critic_part,
-                "error": None
+                "error": None,
             }
         else:
             return {
@@ -262,7 +244,7 @@ def generatePrompt(
                 "success": False,
                 "actor_prompt": "",
                 "critic_prompt": "",
-                "error": "Could not parse response"
+                "error": "Could not parse response",
             }
     except Exception as e:
         return {
@@ -270,33 +252,34 @@ def generatePrompt(
             "success": False,
             "actor_prompt": "",
             "critic_prompt": "",
-            "error": str(e)
+            "error": str(e),
         }
-    
+
+
 # Test Data Generation : Single Example Learning
 def generateTestData(
     scenario_details: str,
     actor_prompt: str,
     example_conversation: Dict,
-    selected_preview: Optional[Dict] = None
+    selected_preview: Optional[Dict] = None,
 ) -> dict:
     """
     Generate test conversations with preview-aware instructions.
     """
-    
+
     # Build enhanced scenario if preview is provided
     if selected_preview:
         enhanced_scenario = f"""
         BASE CONTEXT: {scenario_details}
 
-        SELECTED SCENARIO: {selected_preview.get('title', '')}
-        {selected_preview.get('description', '')}
+        SELECTED SCENARIO: {selected_preview.get("title", "")}
+        {selected_preview.get("description", "")}
 
         CRITICAL SKILLS TO TEST IN CONVERSATIONS:
-        {chr(10).join(f"- {skill}" for skill in selected_preview.get('skills_tested', []))}
+        {chr(10).join(f"- {skill}" for skill in selected_preview.get("skills_tested", []))}
         """
         working_scenario = enhanced_scenario
-        
+
         # Preview-aware prompt
         ONE_SHOT_PROMPT = """
         Here is an example of a high-quality test conversation (for learning structure):
@@ -366,43 +349,43 @@ def generateTestData(
 
         Do not copy the example's specific content. Return ONLY the JSON array.
         """
-    
+
     try:
         formatted_prompt = ONE_SHOT_PROMPT.format(
             EXAMPLE_SCENARIO=example_conversation.get("scenario", ""),
             EXAMPLE_ACTOR=example_conversation.get("actor_prompt", ""),
             EXAMPLE_CONVERSATION=example_conversation.get("conversation", ""),
             NEW_SCENARIO=working_scenario,
-            NEW_ACTOR=actor_prompt
+            NEW_ACTOR=actor_prompt,
         )
-        
+
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {
-                    "role": "system", 
-                    "content": "You are an expert at creating test conversations that match specific scenarios and test specific skills. Learn structure from examples but create content 100% specific to the new scenario. Always respond with valid JSON only. Use standard ASCII punctuation."
+                    "role": "system",
+                    "content": "You are an expert at creating test conversations that match specific scenarios and test specific skills. Learn structure from examples but create content 100% specific to the new scenario. Always respond with valid JSON only. Use standard ASCII punctuation.",
                 },
-                {"role": "user", "content": formatted_prompt}
+                {"role": "user", "content": formatted_prompt},
             ],
-            temperature=0.6
+            temperature=0.6,
         )
-        
+
         conversation_text = response.choices[0].message.content.strip()
-        if conversation_text.startswith('```json'):
+        if conversation_text.startswith("```json"):
             conversation_text = conversation_text[7:]
-        if conversation_text.startswith('```'):
+        if conversation_text.startswith("```"):
             conversation_text = conversation_text[3:]
-        if conversation_text.endswith('```'):
+        if conversation_text.endswith("```"):
             conversation_text = conversation_text[:-3]
-        
+
         conversation_pairs = json.loads(conversation_text.strip())
         return {
             "method": "single_example_learning",
             "success": True,
             "conversation_pairs": conversation_pairs,
             "num_pairs": len(conversation_pairs),
-            "error": None
+            "error": None,
         }
     except Exception as e:
         return {
@@ -410,5 +393,5 @@ def generateTestData(
             "success": False,
             "conversation_pairs": [],
             "num_pairs": 0,
-            "error": str(e)
+            "error": str(e),
         }

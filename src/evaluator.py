@@ -1,8 +1,10 @@
-import logging
 import json
-from openai import OpenAI
-from dotenv import load_dotenv
+import logging
 from typing import Dict, List, Optional
+
+from dotenv import load_dotenv
+from openai import OpenAI
+
 from src.utils import extract_character_info
 
 load_dotenv()
@@ -10,39 +12,40 @@ client = OpenAI()
 
 logger = logging.getLogger(__name__)
 
+
 def evaluate_actor_prompt(
-    actor_prompt: str, 
-    scenario_details: str, 
+    actor_prompt: str,
+    scenario_details: str,
     golden_example: Dict,
-    selected_preview: Optional[Dict] = None
+    selected_preview: Optional[Dict] = None,
 ) -> Dict:
     """
     Evaluate Actor Prompt Quality using:
     1. Golden Examples as quality/structure benchmarks
     2. Selected Preview for content relevance (if provided)
     """
-    
+
     golden_pattern = ""
     if golden_example:
         golden_pattern = f"""
         GOLDEN EXAMPLE FOR REFERENCE (Structure/Quality Benchmark):
-        SCENARIO: {golden_example.get('scenario', 'N/A')}
-        ACTOR PROMPT: {golden_example.get('actor_prompt', 'N/A')}
+        SCENARIO: {golden_example.get("scenario", "N/A")}
+        ACTOR PROMPT: {golden_example.get("actor_prompt", "N/A")}
         QUALITY CHARACTERISTICS: Notice the level of detail, character depth, specific instructions, and professional context.
         """
-    
+
     # NEW: Preview-specific evaluation criteria
     preview_criteria = ""
     if selected_preview:
         preview_criteria = f"""
         SELECTED PREVIEW REQUIREMENTS (Content Relevance Check):
-        Title: {selected_preview.get('title', '')}
-        Description: {selected_preview.get('description', '')}
-        Skills to Test: {', '.join(selected_preview.get('skills_tested', []))}
+        Title: {selected_preview.get("title", "")}
+        Description: {selected_preview.get("description", "")}
+        Skills to Test: {", ".join(selected_preview.get("skills_tested", []))}
         
         CRITICAL: The actor prompt MUST explicitly address this specific scenario and prepare the character to demonstrate EACH of the skills listed above.
         """
-    
+
     ACTOR_EVALUATION_PROMPT = f"""
     You are an expert evaluator for AI simulation prompts. Evaluate this actor prompt on TWO levels:
     
@@ -70,7 +73,8 @@ def evaluate_actor_prompt(
     
     LEVEL 2: PREVIEW RELEVANCE EVALUATION (NEW - CRITICAL)
     
-    {f'''
+    {
+        f'''
     5. PREVIEW SCENARIO ALIGNMENT (1-10) - CRITICAL
     - Does the actor prompt create a character that fits the preview's specific scenario?
     - Is the situation described in the preview addressed in the character definition?
@@ -88,7 +92,10 @@ def evaluate_actor_prompt(
     - Is it mentioned or addressed in the actor prompt?
     - Are there specific instructions on HOW to demonstrate this skill?
     - Is it integrated into the character's behavior guidelines?
-    ''' if selected_preview else '5-6. PREVIEW ALIGNMENT: N/A (no preview provided)'}
+    '''
+        if selected_preview
+        else "5-6. PREVIEW ALIGNMENT: N/A (no preview provided)"
+    }
     
     Return your evaluation as JSON:
     {{
@@ -107,7 +114,8 @@ def evaluate_actor_prompt(
             "improvement_suggestions": [],
             "golden_example_comparison": ""
         }},
-        {f'''
+        {
+        f'''
         "preview_scenario_alignment": {{
             "score": 0.0,
             "issues": ["list of specific issues"],
@@ -125,7 +133,10 @@ def evaluate_actor_prompt(
             "improvement_suggestions": ["How to add missing skills"],
             "overall_coverage_percentage": 0.0
         }},
-        ''' if selected_preview else ''}
+        '''
+        if selected_preview
+        else ""
+    }
         "overall_assessment": "Detailed assessment covering both structure quality AND preview relevance"
     }}
     CRITICAL: Scores must be 1-10 scale, NOT percentage!
@@ -135,71 +146,64 @@ def evaluate_actor_prompt(
             model="gpt-4o",
             messages=[
                 {
-                    "role": "system", 
-                    "content": "You are an expert AI simulation prompt evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) content relevance vs selected preview requirements. BOTH are critical."
+                    "role": "system",
+                    "content": "You are an expert AI simulation prompt evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) content relevance vs selected preview requirements. BOTH are critical.",
                 },
-                {"role": "user", "content": ACTOR_EVALUATION_PROMPT}
+                {"role": "user", "content": ACTOR_EVALUATION_PROMPT},
             ],
-            temperature=0.2
+            temperature=0.2,
         )
-        
+
         evaluation_text = response.choices[0].message.content.strip()
-        if evaluation_text.startswith('```json'):
+        if evaluation_text.startswith("```json"):
             evaluation_text = evaluation_text[7:]
-        if evaluation_text.startswith('```'):
+        if evaluation_text.startswith("```"):
             evaluation_text = evaluation_text[3:]
-        if evaluation_text.endswith('```'):
+        if evaluation_text.endswith("```"):
             evaluation_text = evaluation_text[:-3]
-        
+
         evaluation_result = json.loads(evaluation_text.strip())
         logger.info("Actor prompt evaluated successfully (with preview awareness).")
-        return {
-            "success": True,
-            "evaluation": evaluation_result,
-            "error": None
-        }
+        return {"success": True, "evaluation": evaluation_result, "error": None}
     except Exception as e:
         logger.exception("Actor prompt evaluation failed.")
-        return {
-            "success": False,
-            "evaluation": None,
-            "error": str(e)
-        }
+        return {"success": False, "evaluation": None, "error": str(e)}
+
 
 def evaluate_critic_prompt(
-    critic_prompt: str, 
-    actor_prompt: str, 
-    scenario_details: str, 
+    critic_prompt: str,
+    actor_prompt: str,
+    scenario_details: str,
     golden_example: Dict = None,
-    selected_preview: Optional[Dict] = None
+    selected_preview: Optional[Dict] = None,
 ) -> Dict:
     """
     Evaluate Critic Prompt Quality using:
     1. Golden Examples as quality/structure benchmarks
     2. Selected Preview for skills evaluation verification (if provided)
     """
-    
+
     golden_pattern = ""
     if golden_example:
         golden_pattern = f"""
         GOLDEN EXAMPLE FOR REFERENCE (Structure/Quality Benchmark):
-        SCENARIO: {golden_example.get('scenario', 'N/A')}
-        CRITIC PROMPT: {golden_example.get('critic_prompt', 'N/A')}
+        SCENARIO: {golden_example.get("scenario", "N/A")}
+        CRITIC PROMPT: {golden_example.get("critic_prompt", "N/A")}
         QUALITY CHARACTERISTICS: Notice the evaluation criteria depth, refinement guidance quality, and professional assessment standards.
         """
-    
+
     # Preview-specific evaluation criteria
     preview_criteria = ""
     if selected_preview:
         preview_criteria = f"""
         SELECTED PREVIEW REQUIREMENTS (Skills Evaluation Check):
-        Scenario: {selected_preview.get('title', '')}
-        Description: {selected_preview.get('description', '')}
-        Skills to Evaluate: {', '.join(selected_preview.get('skills_tested', []))}
+        Scenario: {selected_preview.get("title", "")}
+        Description: {selected_preview.get("description", "")}
+        Skills to Evaluate: {", ".join(selected_preview.get("skills_tested", []))}
         
         CRITICAL: The critic prompt MUST include evaluation criteria for EACH skill listed above. The critic should assess how well the actor demonstrates these specific skills.
         """
-    
+
     CRITIC_EVALUATION_PROMPT = f"""
     You are an expert evaluator for AI simulation critic prompts. Evaluate this critic prompt on TWO levels:
     
@@ -241,7 +245,8 @@ def evaluate_critic_prompt(
     
     LEVEL 2: PREVIEW RELEVANCE EVALUATION (NEW - CRITICAL)
     
-    {f'''
+    {
+        f'''
     5. PREVIEW SCENARIO EVALUATION ALIGNMENT (1-10) - CRITICAL
     - Does the critic prompt include evaluation criteria specific to the preview's scenario?
     - Does it assess performance in the specific situation described in the preview?
@@ -265,7 +270,10 @@ def evaluate_critic_prompt(
     - Does the critic provide clear assessment rubrics for the preview skills?
     - Are there specific indicators of success/failure for each skill?
     - Can the critic effectively distinguish good vs poor demonstrations?
-    ''' if selected_preview else '5-7. PREVIEW ALIGNMENT: N/A (no preview provided)'}
+    '''
+        if selected_preview
+        else "5-7. PREVIEW ALIGNMENT: N/A (no preview provided)"
+    }
     
     Return your evaluation as JSON:
     {{
@@ -298,7 +306,8 @@ def evaluate_critic_prompt(
             "improvement_suggestions": ["specific actions to improve"],
             "golden_example_comparison": "how it compares to golden examples"
         }},
-        {f'''
+        {
+        f'''
         "preview_scenario_evaluation_alignment": {{
             "score": 0.0,
             "issues": ["list of specific issues"],
@@ -325,51 +334,47 @@ def evaluate_critic_prompt(
             "strengths": ["Well-defined evaluation approaches"],
             "improvement_suggestions": ["Add specific rubrics for each preview skill"]
         }},
-        ''' if selected_preview else ''}
+        '''
+        if selected_preview
+        else ""
+    }
         "overall_assessment": "detailed overall assessment comparing to golden example quality standards AND preview relevance"
     }}
     CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
-    
+
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {
-                    "role": "system", 
-                    "content": "You are an expert AI simulation critic prompt evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) skills evaluation coverage vs selected preview requirements. The critic MUST have evaluation criteria for each preview skill."
+                    "role": "system",
+                    "content": "You are an expert AI simulation critic prompt evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) skills evaluation coverage vs selected preview requirements. The critic MUST have evaluation criteria for each preview skill.",
                 },
-                {"role": "user", "content": CRITIC_EVALUATION_PROMPT}
+                {"role": "user", "content": CRITIC_EVALUATION_PROMPT},
             ],
-            temperature=0.2
+            temperature=0.2,
         )
-        
+
         evaluation_text = response.choices[0].message.content.strip()
-        if evaluation_text.startswith('```json'):
+        if evaluation_text.startswith("```json"):
             evaluation_text = evaluation_text[7:]
-        if evaluation_text.startswith('```'):
+        if evaluation_text.startswith("```"):
             evaluation_text = evaluation_text[3:]
-        if evaluation_text.endswith('```'):
+        if evaluation_text.endswith("```"):
             evaluation_text = evaluation_text[:-3]
-        
+
         evaluation_result = json.loads(evaluation_text.strip())
         logger.info("Critic prompt evaluated successfully (with preview awareness).")
-        return {
-            "success": True,
-            "evaluation": evaluation_result,
-            "error": None
-        } 
+        return {"success": True, "evaluation": evaluation_result, "error": None}
     except Exception as e:
         logger.exception("Critic prompt evaluation failed.")
-        return {
-            "success": False,
-            "evaluation": None,
-            "error": str(e)
-        }
+        return {"success": False, "evaluation": None, "error": str(e)}
+
 
 def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, scenario_details: str) -> Dict:
-    """ CRITICAL: Evaluate Character Consistency across test conversation """
-    
+    """CRITICAL: Evaluate Character Consistency across test conversation"""
+
     # Extract character info using LLM
     character_extraction = extract_character_info(actor_prompt)
     character_info = character_extraction["character_info"]
@@ -377,7 +382,7 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
     character_name = character_info["character_name"]
     character_role = character_info["character_role"]
     character_summary = character_info["character_summary"]
-    
+
     CHARACTER_CONSISTENCY_PROMPT = f"""
     You are a CRITICAL evaluator for character consistency in AI simulation conversations.
     
@@ -428,75 +433,71 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
     }}
     CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
-    
+
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
-                {"role": "system", "content": "You are a critical character consistency evaluator. Character role adherence is the most important factor. Be very strict about detecting when AI speaks from wrong perspective."},
-                {"role": "user", "content": CHARACTER_CONSISTENCY_PROMPT}
+                {
+                    "role": "system",
+                    "content": "You are a critical character consistency evaluator. Character role adherence is the most important factor. Be very strict about detecting when AI speaks from wrong perspective.",
+                },
+                {"role": "user", "content": CHARACTER_CONSISTENCY_PROMPT},
             ],
-            temperature=0.1
+            temperature=0.1,
         )
-        
+
         evaluation_text = response.choices[0].message.content.strip()
-        if evaluation_text.startswith('```json'):
+        if evaluation_text.startswith("```json"):
             evaluation_text = evaluation_text[7:]
-        if evaluation_text.startswith('```'):
+        if evaluation_text.startswith("```"):
             evaluation_text = evaluation_text[3:]
-        if evaluation_text.endswith('```'):
+        if evaluation_text.endswith("```"):
             evaluation_text = evaluation_text[:-3]
-        
+
         evaluation_result = json.loads(evaluation_text.strip())
         logger.info("Character consistency evaluated successfully.")
-        return {
-            "success": True,
-            "evaluation": evaluation_result,
-            "error": None
-        }
+        return {"success": True, "evaluation": evaluation_result, "error": None}
     except Exception as e:
         logger.exception("Character consistency evaluation failed.")
-        return {
-            "success": False,
-            "evaluation": None,
-            "error": str(e)
-        }
+        return {"success": False, "evaluation": None, "error": str(e)}
+
 
 def evaluate_test_data_quality(
-    test_data: List[Dict], 
-    actor_prompt: str, 
-    scenario_details: str, 
+    test_data: List[Dict],
+    actor_prompt: str,
+    scenario_details: str,
     golden_conversation_example: Dict = None,
-    selected_preview: Optional[Dict] = None 
+    selected_preview: Optional[Dict] = None,
 ) -> Dict:
     """
     Comprehensive Test Data Quality Evaluation using:
     1. Golden Examples as quality/structure benchmarks
     2. Selected Preview for skills testing verification (if provided)
     """
-    
+
     golden_pattern = ""
     if golden_conversation_example:
-        full_conversation = golden_conversation_example.get('conversation', [])
+        full_conversation = golden_conversation_example.get("conversation", [])
         golden_pattern = f"""
         GOLDEN CONVERSATION EXAMPLE FOR REFERENCE (Structure/Quality Benchmark):
-        SCENARIO: {golden_conversation_example.get('scenario', 'N/A')}
+        SCENARIO: {golden_conversation_example.get("scenario", "N/A")}
         COMPLETE CONVERSATION: {full_conversation}
         QUALITY CHARACTERISTICS: Notice the conversation flow, professional authenticity, role clarity, business context depth.
         """
-    
+
     # Preview-specific skills testing criteria
     preview_criteria = ""
     if selected_preview:
         preview_criteria = f"""
         SELECTED PREVIEW REQUIREMENTS (Skills Testing Verification):
-        Scenario: {selected_preview.get('title', '')}
-        Description: {selected_preview.get('description', '')}
-        Skills to Test: {', '.join(selected_preview.get('skills_tested', []))}
+        Scenario: {selected_preview.get("title", "")}
+        Description: {selected_preview.get("description", "")}
+        Skills to Test: {", ".join(selected_preview.get("skills_tested", []))}
         
         CRITICAL: The test conversations MUST explicitly test EACH of the skills listed above through realistic scenarios.
         """
-    
+
     TEST_DATA_EVALUATION_PROMPT = f"""
     You are an expert evaluator for AI simulation test conversations. Evaluate on TWO levels:
     
@@ -527,7 +528,8 @@ def evaluate_test_data_quality(
     
     LEVEL 2: SKILLS TESTING VERIFICATION (NEW - CRITICAL)
     
-    {f'''
+    {
+        f'''
     4. SKILLS TESTING COVERAGE (1-10) - CRITICAL
     For EACH skill listed in the preview, verify:
     - Is there at least one conversation pair that tests this skill?
@@ -541,7 +543,10 @@ def evaluate_test_data_quality(
     - Does the conversation match the situation described in the preview?
     - Are the challenges presented consistent with the preview description?
     - Does the tone/difficulty match what the preview suggests?
-    ''' if selected_preview else '4-5. SKILLS TESTING: N/A (no preview provided)'}
+    '''
+        if selected_preview
+        else "4-5. SKILLS TESTING: N/A (no preview provided)"
+    }
     
     Return your evaluation as JSON:
     {{
@@ -567,7 +572,8 @@ def evaluate_test_data_quality(
             "improvement_suggestions": [],
             "golden_example_comparison": ""
         }},
-        {f'''
+        {
+        f'''
         "skills_testing_coverage": {{
             "score": 0.0,
             "skills_tested": {{
@@ -585,141 +591,126 @@ def evaluate_test_data_quality(
             "improvement_suggestions": ["How to better match preview"],
             "preview_match_analysis": "Analysis of scenario alignment"
         }},
-        ''' if selected_preview else ''}
+        '''
+        if selected_preview
+        else ""
+    }
         "overall_assessment": "Comprehensive assessment covering both structure quality AND skills testing verification"
     }}
     CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
-    
+
     try:
         response = client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {
-                    "role": "system", 
-                    "content": "You are an expert test conversation evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) skills testing vs selected preview requirements. Skills must be ACTUALLY tested, not just mentioned."
+                    "role": "system",
+                    "content": "You are an expert test conversation evaluator. Evaluate on TWO levels: (1) structure/quality vs golden examples, (2) skills testing vs selected preview requirements. Skills must be ACTUALLY tested, not just mentioned.",
                 },
-                {"role": "user", "content": TEST_DATA_EVALUATION_PROMPT}
+                {"role": "user", "content": TEST_DATA_EVALUATION_PROMPT},
             ],
-            temperature=0.2
+            temperature=0.2,
         )
-        
+
         evaluation_text = response.choices[0].message.content.strip()
-        if evaluation_text.startswith('```json'):
+        if evaluation_text.startswith("```json"):
             evaluation_text = evaluation_text[7:]
-        if evaluation_text.startswith('```'):
+        if evaluation_text.startswith("```"):
             evaluation_text = evaluation_text[3:]
-        if evaluation_text.endswith('```'):
+        if evaluation_text.endswith("```"):
             evaluation_text = evaluation_text[:-3]
-        
+
         evaluation_result = json.loads(evaluation_text.strip())
         logger.info("Test data evaluated successfully (with preview awareness).")
-        return {
-            "success": True,
-            "evaluation": evaluation_result,
-            "error": None
-        }
+        return {"success": True, "evaluation": evaluation_result, "error": None}
     except Exception as e:
         logger.exception("Test data evaluation failed.")
-        return {
-            "success": False,
-            "evaluation": None,
-            "error": str(e)
-        }
+        return {"success": False, "evaluation": None, "error": str(e)}
+
 
 def generate_quality_summary(evaluation_results: Dict) -> Dict:
-    """ Generate overall quality summary separating sim design and sim validation quality """
+    """Generate overall quality summary separating sim design and sim validation quality"""
     summary = {
         # Individual component scores
         "actor_prompt_score": 0.0,
         "critic_prompt_score": 0.0,
         "character_consistency_score": 0.0,
         "test_data_score": 0.0,
-        
         # Separated quality assessments
         "sim_design_quality": {
             "score": 0.0,
             "ready_for_use": False,
-            "components": ["actor_prompt", "critic_prompt"]
+            "components": ["actor_prompt", "critic_prompt"],
         },
         "sim_validation_quality": {
             "score": 0.0,
             "ready_for_use": False,
-            "components": ["test_data", "character_consistency"]
+            "components": ["test_data", "character_consistency"],
         },
-        
         # Overall pipeline assessment
         "overall_pipeline_status": {
             "sim_design_ready": False,
             "sim_validation_ready": False,
-            "both_components_ready": False
+            "both_components_ready": False,
         },
-        
         "critical_issues_count": len(evaluation_results.get("critical_issues", [])),
-        "critical_issues": evaluation_results.get("critical_issues", [])
+        "critical_issues": evaluation_results.get("critical_issues", []),
     }
-    
+
     # Extract individual scores
     if evaluation_results.get("actor_prompt_evaluation"):
         summary["actor_prompt_score"] = evaluation_results["actor_prompt_evaluation"]["overall_score"]
-    
+
     if evaluation_results.get("critic_prompt_evaluation"):
         summary["critic_prompt_score"] = evaluation_results["critic_prompt_evaluation"]["overall_score"]
-    
+
     if evaluation_results.get("character_consistency_evaluation"):
         summary["character_consistency_score"] = evaluation_results["character_consistency_evaluation"]["overall_character_score"]
-    
+
     if evaluation_results.get("test_data_evaluation"):
         summary["test_data_score"] = evaluation_results["test_data_evaluation"]["overall_score"]
-    
+
     # Calculate SIM DESIGN QUALITY (Actor + Critic Prompts)
-    sim_design_weights = {
-        "actor_prompt": 0.5,    
-        "critic_prompt": 0.5    
-    }
-    
+    sim_design_weights = {"actor_prompt": 0.5, "critic_prompt": 0.5}
+
     sim_design_score = (
-        summary["actor_prompt_score"] * sim_design_weights["actor_prompt"] +
-        summary["critic_prompt_score"] * sim_design_weights["critic_prompt"]
+        summary["actor_prompt_score"] * sim_design_weights["actor_prompt"]
+        + summary["critic_prompt_score"] * sim_design_weights["critic_prompt"]
     )
-    
+
     summary["sim_design_quality"]["score"] = round(sim_design_score, 2)
-    
+
     # Calculate SIM VALIDATION QUALITY (Test Data + Character Consistency)
-    sim_validation_weights = {
-        "character_consistency": 0.5,  
-        "test_data": 0.5               
-    }
-    
+    sim_validation_weights = {"character_consistency": 0.5, "test_data": 0.5}
+
     sim_validation_score = (
-        summary["character_consistency_score"] * sim_validation_weights["character_consistency"] +
-        summary["test_data_score"] * sim_validation_weights["test_data"]
+        summary["character_consistency_score"] * sim_validation_weights["character_consistency"]
+        + summary["test_data_score"] * sim_validation_weights["test_data"]
     )
-    
+
     summary["sim_validation_quality"]["score"] = round(sim_validation_score, 2)
-    
+
     # Determine readiness for each component
     # Sim Design Ready: Both prompts good enough and no design-related critical issues
     summary["sim_design_quality"]["ready_for_use"] = (
-        sim_design_score >= 8.0 and
-        summary["actor_prompt_score"] >= 7.0  # Actor prompt must be at least decent
+        sim_design_score >= 8.0 and summary["actor_prompt_score"] >= 7.0  # Actor prompt must be at least decent
     )
-    
+
     # Sim Validation Ready: Test data good and character consistency solid
     summary["sim_validation_quality"]["ready_for_use"] = (
-        sim_validation_score >= 8.0 and
-        summary["character_consistency_score"] >= 8.0 and  # Character consistency is critical
-        summary["critical_issues_count"] == 0  # No critical validation issues
+        sim_validation_score >= 8.0
+        and summary["character_consistency_score"] >= 8.0  # Character consistency is critical
+        and summary["critical_issues_count"] == 0  # No critical validation issues
     )
-    
+
     # Overall pipeline status
     summary["overall_pipeline_status"]["sim_design_ready"] = summary["sim_design_quality"]["ready_for_use"]
     summary["overall_pipeline_status"]["sim_validation_ready"] = summary["sim_validation_quality"]["ready_for_use"]
     summary["overall_pipeline_status"]["both_components_ready"] = (
-        summary["sim_design_quality"]["ready_for_use"] and 
-        summary["sim_validation_quality"]["ready_for_use"]
+        summary["sim_design_quality"]["ready_for_use"] and summary["sim_validation_quality"]["ready_for_use"]
     )
-    logger.info(f"Quality Summary: {json.dumps(summary, indent=2)}")    
+    logger.info(f"Quality Summary: {json.dumps(summary, indent=2)}")
     return summary
 
 
@@ -732,7 +723,7 @@ def determine_refinement_need(evaluation_results: Dict) -> bool:
         evaluation_results.get("actor_prompt_evaluation", {}).get("overall_score", 10),
         evaluation_results.get("critic_prompt_evaluation", {}).get("overall_score", 10),
         evaluation_results.get("character_consistency_evaluation", {}).get("overall_character_score", 10),
-        evaluation_results.get("test_data_evaluation", {}).get("overall_score", 10)
+        evaluation_results.get("test_data_evaluation", {}).get("overall_score", 10),
     ]
     needs_refine = any(score < threshold for score in scores)
     if needs_refine:
