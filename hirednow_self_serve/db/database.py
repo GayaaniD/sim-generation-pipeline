@@ -5,7 +5,7 @@ from asyncpg import Pool
 
 from hirednow_self_serve.config.logging import get_logger
 from hirednow_self_serve.config.settings import get_settings
-from hirednow_self_serve.errors.UninitializedDatabasePoolError import UninitializedDatabasePoolError
+from hirednow_self_serve.errors.uninitialized_database_pool_error import UninitializedDatabasePoolError
 
 
 class DatabasePool:

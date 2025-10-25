@@ -9,11 +9,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from hirednow_self_serve.chat_refiner import execute_chat_refinement
 from hirednow_self_serve.config.logging import get_logger
-from hirednow_self_serve.database import get_simulation_for_chat, save_chat_refinement, save_pipeline_result
-from hirednow_self_serve.pipeline import SimulationPipeline
-from hirednow_self_serve.prompt_and_test_data_generator import generate_previews_parallel
+from hirednow_self_serve.core.pipeline import SimulationPipeline
+from hirednow_self_serve.generators.content import generate_previews_parallel
+from hirednow_self_serve.refiners.chat import execute_chat_refinement
+from hirednow_self_serve.repositories.simulation import get_simulation_for_chat, save_chat_refinement, save_pipeline_result
 
 logger = get_logger(__name__)
 
@@ -116,7 +116,7 @@ async def generate_scenario_previews(
     Generate 3 diverse scenario previews from a base scenario description.
     """
 
-    logger.info(f"Preview generation request received")
+    logger.info("Preview generation request received")
     start_time = time.perf_counter()
 
     try:
@@ -161,7 +161,7 @@ async def create_simulation_from_text(payload: SimulationRequest) -> SimulationR
     """
     Run the simulation pipeline using scenario details.
     """
-    logger.info(f"Simulation request received")
+    logger.info("Simulation request received")
     start_time = time.perf_counter()
 
     selected_preview_dict = payload.selected_preview.model_dump() if payload.selected_preview else None
@@ -178,7 +178,7 @@ async def create_simulation_from_text(payload: SimulationRequest) -> SimulationR
     final_sim = results["final_simulation"]
 
     # SAVE TO DATABASE
-    db_result = save_pipeline_result(final_sim)
+    db_result = await save_pipeline_result(final_sim)
 
     if not db_result["success"]:
         logger.error(f"Failed to save to database: {db_result['error']}")
@@ -220,7 +220,7 @@ async def refine_simulation_chat(
 
     try:
         # 1. Load from DB
-        current_simulation = get_simulation_for_chat(payload.simulation_id)
+        current_simulation = await get_simulation_for_chat(payload.simulation_id)
         if not current_simulation:
             raise HTTPException(404, f"Simulation not found: {payload.simulation_id}")
 
@@ -239,7 +239,7 @@ async def refine_simulation_chat(
 
         # 3. Save to DB
         updated_sim = result["updated_simulation"]
-        save_chat_refinement(
+        db_save_result = await save_chat_refinement(
             simulation_id=payload.simulation_id,
             refined_components={
                 "actor_prompt": updated_sim["actor_prompt"],
@@ -250,6 +250,10 @@ async def refine_simulation_chat(
             changes_made=result["changes_made"],
             duration_seconds=duration,
         )
+        if not db_save_result["success"]:
+            logger.error(f"Failed to save chat refinement: {db_save_result['error']}")
+        else:
+            logger.info(f"Saved chat refinement: {db_save_result['simulation_id']} v{db_save_result['version']}")
 
         logger.info(f"Refinement done in {duration:.2f}s")
 

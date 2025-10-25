@@ -26,23 +26,6 @@ def get_global_logger():
 
 settings = get_settings()
 
-# Initialize FastAPI application
-app = FastAPI(
-    title="Auto Simulation Creation API",
-    description=("This API provides functionality for generating actor & critic prompts, test data, and evaluation results."),
-    version="1.0.0",
-    swagger_ui_parameters={
-        "displayRequestDuration": True,
-        "syntaxHighlight.theme": "obsidian",
-    },
-)
-
-# Define allowed origins for CORS
-origins = ["*"]
-
-# Add CORS middleware to the application
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -77,6 +60,25 @@ async def lifespan(app: FastAPI):
 
     # Close the database connection pool on shutdown
     await DatabasePool.teardown()
+
+
+# Initialize FastAPI application
+app = FastAPI(
+    title="Auto Simulation Creation API",
+    description=("This API provides functionality for generating actor & critic prompts, test data, and evaluation results."),
+    version="1.0.0",
+    swagger_ui_parameters={
+        "displayRequestDuration": True,
+        "syntaxHighlight.theme": "obsidian",
+    },
+    lifespan=lifespan,
+)
+
+# Define allowed origins for CORS
+origins = ["*"]
+
+# Add CORS middleware to the application
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
 @app.middleware("http")

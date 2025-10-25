@@ -5,7 +5,7 @@ import sqlalchemy
 from sqlalchemy import URL, engine_from_config, pool
 
 from alembic import context
-from config.settings import get_settings
+from hirednow_self_serve.config.settings import get_settings
 
 settings = get_settings()
 

@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from hirednow_self_serve.config.logging import get_logger
-from hirednow_self_serve.utils import extract_character_info
+from hirednow_self_serve.utils.helpers import extract_character_info
 
 load_dotenv()
 client = OpenAI()

@@ -8,11 +8,10 @@ import time
 from datetime import datetime
 from typing import Dict, Optional
 
-
+from hirednow_self_serve.benchmarks.conversations import GOLDEN_CONV_EXAMPLE
+from hirednow_self_serve.benchmarks.prompts import GOLDEN_PROMPT_EXAMPLES
 from hirednow_self_serve.config.logging import get_logger
-from hirednow_self_serve.data.golden_prompts import GOLDEN_PROMPT_EXAMPLES
-from hirednow_self_serve.data.golden_test_data import GOLDEN_CONV_EXAMPLE
-from hirednow_self_serve.evaluator import (
+from hirednow_self_serve.evaluators.quality import (
     determine_refinement_need,
     evaluate_actor_prompt,
     evaluate_character_consistency,
@@ -20,8 +19,8 @@ from hirednow_self_serve.evaluator import (
     evaluate_test_data_quality,
     generate_quality_summary,
 )
-from hirednow_self_serve.prompt_and_test_data_generator import generatePrompt, generateTestData
-from hirednow_self_serve.refiner import execute_refinement_process
+from hirednow_self_serve.generators.content import generatePrompt, generateTestData
+from hirednow_self_serve.refiners.iterative import execute_refinement_process
 
 logger = get_logger(__name__)
 
