@@ -86,7 +86,25 @@ _LOGGING_IS_CONFIGURED = False
 
 
 def configure_logging(env: Optional[str] = None, log_level: Optional[str] = None, *, force: bool = False) -> None:
-    """Configure structlog and standard logging for the application."""
+    """
+    Configure structlog and standard logging for the application.
+
+    Sets up logging with environment-specific formatters and handlers.
+    Supports local development with rich output and production JSON logging.
+
+    Parameters
+    ----------
+    env : Optional[str], default=None
+        Environment name (local, dev, prod). Auto-detected from settings if not provided.
+    log_level : Optional[str], default=None
+        Logging level. Auto-detected from settings if not provided.
+    force : bool, default=False
+        Force reconfiguration even if logging is already configured.
+
+    Returns
+    -------
+    None
+    """
 
     global _LOGGING_IS_CONFIGURED
     if _LOGGING_IS_CONFIGURED and not force:
@@ -145,7 +163,19 @@ def configure_logging(env: Optional[str] = None, log_level: Optional[str] = None
 
 @lru_cache(maxsize=None)
 def get_logger(name: Optional[str] = None) -> Logger:
-    """Return a cached structlog logger."""
+    """
+    Return a cached structlog logger.
+
+    Parameters
+    ----------
+    name : Optional[str], default=None
+        Logger name (typically __name__ of the calling module).
+
+    Returns
+    -------
+    Logger
+        Configured structlog BoundLogger instance.
+    """
     if not _LOGGING_IS_CONFIGURED:
         configure_logging()
     if name is None:

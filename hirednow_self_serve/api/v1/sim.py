@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -96,12 +95,6 @@ router = APIRouter()
 _pipeline = SimulationPipeline()
 
 
-async def _run_pipeline(scenario_details: str, selected_preview: Optional[Dict] = None) -> Dict[str, Any]:
-    """Execute the simulation pipeline in a worker thread."""
-
-    return await run_in_threadpool(_pipeline.create_simulation, scenario_details, selected_preview)
-
-
 # API ENDPOINTS
 @router.post(
     "/previews",
@@ -113,6 +106,24 @@ async def generate_scenario_previews(
 ) -> PreviewGenerationResponse:
     """
     Generate 3 diverse scenario previews from a base scenario description.
+
+    Uses parallel execution with different temperature settings (0.5, 0.7, 0.9)
+    to generate diverse scenario variations.
+
+    Parameters
+    ----------
+    payload : PreviewGenerationRequest
+        Request containing the base scenario details.
+
+    Returns
+    -------
+    PreviewGenerationResponse
+        Response containing 3 scenario previews and generation metadata.
+
+    Raises
+    ------
+    HTTPException
+        If preview generation fails or produces no results.
     """
 
     logger.info("Preview generation request received")
@@ -120,7 +131,7 @@ async def generate_scenario_previews(
 
     try:
         # Generate previews
-        result = await run_in_threadpool(generate_previews_parallel, payload.scenario_details)
+        result = await generate_previews_parallel(payload.scenario_details)
 
         duration = time.perf_counter() - start_time
         logger.info(f"[Latency] Preview generation took {duration:.2f} seconds")
@@ -163,13 +174,30 @@ async def create_simulation_from_text(preview_id: str, payload: SimulationReques
     The preview_id path parameter is used for API organization. The actual preview data
     is passed in the request body (selected_preview field). Use preview_id='none' when
     generating directly without a preview.
+
+    Parameters
+    ----------
+    preview_id : str
+        Preview identifier for API organization (use 'none' when generating without preview).
+    payload : SimulationRequest
+        Request containing scenario details and optional selected preview.
+
+    Returns
+    -------
+    SimulationResponse
+        Complete simulation including actor/critic prompts, test data, and quality metrics.
+
+    Raises
+    ------
+    HTTPException
+        If pipeline execution fails or database save encounters errors.
     """
     logger.info("Simulation request received")
     start_time = time.perf_counter()
 
     selected_preview_dict = payload.selected_preview.model_dump() if payload.selected_preview else None
 
-    results = await _run_pipeline(payload.scenario_details, selected_preview_dict)
+    results = await _pipeline.create_simulation(payload.scenario_details, selected_preview_dict)
 
     duration = time.perf_counter() - start_time
     logger.info(f"[Latency] Simulation generation took {duration:.2f} seconds")
@@ -218,7 +246,31 @@ async def refine_simulation_chat(
     """
     Refine a simulation based on user feedback.
 
-    Example request body: {"user_feedback": "Make actor more confident"}
+    Applies user feedback to improve actor/critic prompts and test data
+    in a single LLM call. Creates a new version of the simulation while
+    preserving the original simulation_id.
+
+    Parameters
+    ----------
+    simulation_id : str
+        Unique identifier of the simulation to refine.
+    payload : ChatRefinementRequest
+        Request containing user feedback for refinement.
+
+    Returns
+    -------
+    ChatRefinementResponse
+        Updated simulation components and summary of changes made.
+
+    Raises
+    ------
+    HTTPException
+        - 404 if simulation not found
+        - 500 if refinement or database save fails
+
+    Examples
+    --------
+    Request body: {"user_feedback": "Make actor more confident"}
     """
 
     logger.info(f"Refining {simulation_id}")
@@ -231,8 +283,7 @@ async def refine_simulation_chat(
             raise HTTPException(404, f"Simulation not found: {simulation_id}")
 
         # 2. Refine (ONE LLM call)
-        result = await run_in_threadpool(
-            execute_chat_refinement,
+        result = await execute_chat_refinement(
             simulation_id,
             payload.user_feedback,
             current_simulation,
@@ -282,5 +333,20 @@ async def refine_simulation_chat(
 
 
 async def runtime_error_handler(_: Any, exc: RuntimeError) -> JSONResponse:
+    """
+    Handle runtime errors with appropriate HTTP responses.
+
+    Parameters
+    ----------
+    _ : Any
+        Unused request parameter.
+    exc : RuntimeError
+        The runtime error to handle.
+
+    Returns
+    -------
+    JSONResponse
+        HTTP 500 response with error details.
+    """
     logger.error(f"Runtime error: {exc}")
     return JSONResponse(status_code=500, content={"detail": str(exc)})

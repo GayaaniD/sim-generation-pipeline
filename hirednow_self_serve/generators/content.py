@@ -1,26 +1,41 @@
-import concurrent.futures
+"""
+Content generation module for simulation prompts and test data.
+
+Provides functions to generate scenario previews, actor/critic prompts,
+and conversation test data using LLM APIs.
+"""
+
+import asyncio
 import json
 from typing import Dict, Optional
 
-from dotenv import load_dotenv
-from openai import OpenAI
+from hirednow_self_serve.config.logging import get_logger
+from hirednow_self_serve.utils.llm_client import create_chat_completion
 
-load_dotenv()
-client = OpenAI()
+logger = get_logger(__name__)
 
 
 # PREVIEW GENERATION
-def generate_single_preview(scenario_details: str, temperature: float, preview_id: str) -> Dict:
+async def generate_single_preview(scenario_details: str, temperature: float, preview_id: str) -> Dict:
     """
     Generate a single scenario preview with specific temperature.
 
-    Args:
-        scenario_details: Base scenario description from user
-        temperature: GPT temperature (0.5, 0.7, 0.9)
-        preview_id: Unique identifier for this preview
+    Parameters
+    ----------
+    scenario_details : str
+        Base scenario description from user.
+    temperature : float
+        GPT temperature for controlling randomness (0.5, 0.7, or 0.9).
+    preview_id : str
+        Unique identifier for this preview.
 
-    Returns:
-        Dict with success, preview data, and error
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether generation succeeded
+        - preview: Generated preview data (if successful)
+        - error: Error message (if failed)
     """
 
     PREVIEW_GENERATION_PROMPT = f"""
@@ -53,7 +68,7 @@ Example for context "customer service training":
 """
 
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -92,21 +107,40 @@ Example for context "customer service training":
         return {"success": False, "preview": None, "error": str(e)}
 
 
-def generate_previews_parallel(scenario_details: str) -> Dict:
+async def generate_previews_parallel(scenario_details: str) -> Dict:
+    """
+    Generate 3 diverse scenario previews in parallel using different temperatures.
+
+    Parameters
+    ----------
+    scenario_details : str
+        Base scenario description to generate previews from.
+
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether all previews were generated successfully
+        - previews: List of generated preview objects
+        - errors: List of any errors encountered
+    """
     temperatures = [0.5, 0.7, 0.9]
     preview_ids = ["preview_1", "preview_2", "preview_3"]
 
     previews = []
     errors = []
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-        futures = [executor.submit(generate_single_preview, scenario_details, temp, pid) for temp, pid in zip(temperatures, preview_ids)]
-        for future in concurrent.futures.as_completed(futures):
-            result = future.result()
-            if result["success"]:
-                previews.append(result["preview"])
-            else:
-                errors.append(result["error"])
+    tasks = [generate_single_preview(scenario_details, temp, pid) for temp, pid in zip(temperatures, preview_ids)]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for result in results:
+        if isinstance(result, Exception):
+            errors.append(str(result))
+            continue
+        if result["success"]:
+            previews.append(result["preview"])
+        else:
+            errors.append(result["error"])
 
     if not previews:
         return {"success": False, "previews": [], "errors": errors}
@@ -117,9 +151,32 @@ def generate_previews_parallel(scenario_details: str) -> Dict:
 
 
 # Prompt Generation : One-Shot Single Generation (WITH PREVIEW SUPPORT)
-def generatePrompt(scenario_details: str, example: Dict = None, selected_preview: Optional[Dict] = None) -> dict:
+async def generatePrompt(scenario_details: str, example: Dict = None, selected_preview: Optional[Dict] = None) -> dict:
     """
     Generate actor and critic prompts with preview-aware instructions.
+
+    Uses a golden example to guide prompt structure and adapts content
+    to the specific scenario. When a preview is selected, emphasizes
+    the skills and situation described in that preview.
+
+    Parameters
+    ----------
+    scenario_details : str
+        Base scenario description for context.
+    example : Dict, optional
+        Golden example containing scenario, actor_prompt, and critic_prompt.
+    selected_preview : Optional[Dict], default=None
+        Selected preview with title, description, and skills_tested.
+
+    Returns
+    -------
+    dict
+        Dictionary containing:
+        - method: Generation method used ("one_shot_single")
+        - success: Whether generation succeeded
+        - actor_prompt: Generated actor prompt text
+        - critic_prompt: Generated critic prompt text
+        - error: Error message if generation failed
     """
 
     # Build enhanced scenario if preview is provided
@@ -213,7 +270,7 @@ def generatePrompt(scenario_details: str, example: Dict = None, selected_preview
             NEW_SCENARIO=working_scenario,
         )
 
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -257,7 +314,7 @@ def generatePrompt(scenario_details: str, example: Dict = None, selected_preview
 
 
 # Test Data Generation : Single Example Learning
-def generateTestData(
+async def generateTestData(
     scenario_details: str,
     actor_prompt: str,
     example_conversation: Dict,
@@ -265,6 +322,31 @@ def generateTestData(
 ) -> dict:
     """
     Generate test conversations with preview-aware instructions.
+
+    Creates conversation pairs between a User and AI character to validate
+    the simulation. When a preview is selected, ensures conversations
+    test the specific skills mentioned in that preview.
+
+    Parameters
+    ----------
+    scenario_details : str
+        Base scenario description for context.
+    actor_prompt : str
+        The actor prompt defining the AI character's role.
+    example_conversation : Dict
+        Golden conversation example containing scenario, actor_prompt, and conversation.
+    selected_preview : Optional[Dict], default=None
+        Selected preview with title, description, and skills_tested.
+
+    Returns
+    -------
+    dict
+        Dictionary containing:
+        - method: Generation method used ("single_example_learning")
+        - success: Whether generation succeeded
+        - conversation_pairs: List of {"User": str, "AI": str} pairs
+        - num_pairs: Number of conversation pairs generated
+        - error: Error message if generation failed
     """
 
     # Build enhanced scenario if preview is provided
@@ -359,7 +441,7 @@ def generateTestData(
             NEW_ACTOR=actor_prompt,
         )
 
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {

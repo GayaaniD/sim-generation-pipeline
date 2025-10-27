@@ -7,28 +7,38 @@ import json
 from datetime import datetime
 from typing import Dict
 
-from dotenv import load_dotenv
-from openai import OpenAI
-
 from hirednow_self_serve.config.logging import get_logger
-
-load_dotenv()
-client = OpenAI()
+from hirednow_self_serve.utils.llm_client import create_chat_completion
 
 logger = get_logger(__name__)
 
 
-def execute_chat_refinement(simulation_id: str, user_feedback: str, current_simulation: Dict) -> Dict:
+async def execute_chat_refinement(simulation_id: str, user_feedback: str, current_simulation: Dict) -> Dict:
     """
     Execute chat-based refinement with a single LLM call.
 
-    Args:
-        simulation_id: ID of simulation to refine
-        user_feedback: User's refinement request
-        current_simulation: Current simulation state from DB
+    Applies user feedback to refine simulation components in a single
+    pass without iterative evaluation. Suitable for targeted user
+    requests and quick adjustments.
 
-    Returns:
-        Dict with refined simulation and change details
+    Parameters
+    ----------
+    simulation_id : str
+        ID of simulation to refine.
+    user_feedback : str
+        User's refinement request in natural language.
+    current_simulation : Dict
+        Current simulation state from database containing scenario,
+        actor_prompt, critic_prompt, test_data, and selected_preview.
+
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether refinement succeeded
+        - updated_simulation: Refined simulation components
+        - changes_made: Detailed description of changes
+        - error: Error message if refinement failed
     """
 
     logger.info(f"Starting chat refinement for {simulation_id}")
@@ -112,7 +122,7 @@ def execute_chat_refinement(simulation_id: str, user_feedback: str, current_simu
         """
 
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {

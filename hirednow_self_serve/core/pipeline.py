@@ -3,6 +3,7 @@ End-to-End Simulation Generation Pipeline
 Takes a scenario as input and produces a complete, validated simulation as output.
 """
 
+import asyncio
 import json
 import time
 from datetime import datetime
@@ -34,14 +35,52 @@ class SimulationPipeline:
     """
 
     def __init__(self, config: Dict = None):
+        """
+        Initialize the simulation pipeline.
+
+        Parameters
+        ----------
+        config : Dict, optional
+            Pipeline configuration options. Defaults include:
+            - max_refinement_iterations: 3
+            - save_results: False
+        """
         self.config = config or {"max_refinement_iterations": 3, "save_results": False}
         self.prompt_example = GOLDEN_PROMPT_EXAMPLES[1]
         self.conversation_example = GOLDEN_CONV_EXAMPLE[1]
         self.golden_prompt = GOLDEN_PROMPT_EXAMPLES[0]
         self.golden_conversation = GOLDEN_CONV_EXAMPLE[0]
 
-    def create_simulation(self, scenario_details: str, selected_preview: Optional[Dict] = None) -> Dict:
-        """Main pipeline method: Create complete simulation from scenario details"""
+    async def create_simulation(self, scenario_details: str, selected_preview: Optional[Dict] = None) -> Dict:
+        """
+        Main pipeline method: Create complete simulation from scenario details.
+
+        Executes the full 4-stage pipeline:
+        1. Prompt Generation - Generate actor and critic prompts
+        2. Test Data Generation - Create conversation pairs
+        3. Evaluation - Assess quality metrics
+        4. Refinement - Iteratively improve outputs
+
+        Parameters
+        ----------
+        scenario_details : str
+            The business scenario description to create a simulation from.
+        selected_preview : Optional[Dict], default=None
+            Optional preview data to guide simulation generation.
+
+        Returns
+        -------
+        Dict
+            Pipeline results containing:
+            - scenario_name: Identifier for the simulation
+            - pipeline_success: Whether the pipeline completed successfully
+            - stage_1_prompts: Generated prompts
+            - stage_2_test_data: Generated test data
+            - stage_3_evaluation: Quality evaluation results
+            - stage_4_refinement: Refinement iterations and results
+            - final_simulation: Complete simulation package
+            - errors: List of errors encountered
+        """
 
         if selected_preview:
             scenario_name = selected_preview.get("title", "unnamed")
@@ -71,7 +110,7 @@ class SimulationPipeline:
             # Stage 1: Prompt Generation (with optional preview)
             logger.info("Stage 1: Generating prompts...")
             stage1_start = time.perf_counter()
-            prompt_result = generatePrompt(scenario_details, self.prompt_example, selected_preview)
+            prompt_result = await generatePrompt(scenario_details, self.prompt_example, selected_preview)
             stage1_time = time.perf_counter() - stage1_start
 
             if not prompt_result["success"]:
@@ -82,7 +121,7 @@ class SimulationPipeline:
             # Stage 2: Test Data Generation (with optional preview)
             logger.info("Stage 2: Generating test data...")
             stage2_start = time.perf_counter()
-            test_data_result = generateTestData(
+            test_data_result = await generateTestData(
                 scenario_details,
                 prompt_result["actor_prompt"],
                 self.conversation_example,
@@ -99,14 +138,14 @@ class SimulationPipeline:
             logger.info("Stage 3: Evaluating generated content...")
             stage3_start = time.perf_counter()
 
-            actor_eval = evaluate_actor_prompt(
+            actor_eval = await evaluate_actor_prompt(
                 prompt_result["actor_prompt"],
                 scenario_details,
                 self.golden_prompt,
                 selected_preview,
             )
 
-            critic_eval = evaluate_critic_prompt(
+            critic_eval = await evaluate_critic_prompt(
                 prompt_result["critic_prompt"],
                 prompt_result["actor_prompt"],
                 scenario_details,
@@ -114,13 +153,13 @@ class SimulationPipeline:
                 selected_preview,
             )
 
-            char_eval = evaluate_character_consistency(
+            char_eval = await evaluate_character_consistency(
                 test_data_result["conversation_pairs"],
                 prompt_result["actor_prompt"],
                 scenario_details,
             )
 
-            test_eval = evaluate_test_data_quality(
+            test_eval = await evaluate_test_data_quality(
                 test_data_result["conversation_pairs"],
                 prompt_result["actor_prompt"],
                 scenario_details,
@@ -179,7 +218,7 @@ class SimulationPipeline:
                 "num_test_pairs": test_data_result["num_pairs"],
             }
 
-            refinement_result = execute_refinement_process(
+            refinement_result = await execute_refinement_process(
                 prompts_dict,
                 test_data_dict,
                 evaluation_results,
@@ -223,7 +262,7 @@ class SimulationPipeline:
 
             # Save results if configured
             if self.config.get("save_results", False):
-                self._save_results(scenario_name, pipeline_results)
+                await asyncio.to_thread(self._save_results, scenario_name, pipeline_results)
 
             logger.info(f"Pipeline completed successfully for {scenario_name}")
 
@@ -239,7 +278,7 @@ class SimulationPipeline:
         )
         return pipeline_results
 
-    def _evaluate_for_refinement(
+    async def _evaluate_for_refinement(
         self,
         prompts: Dict,
         test_data: Dict,
@@ -248,18 +287,51 @@ class SimulationPipeline:
         golden_conversation: Dict,
         selected_preview: Optional[Dict] = None,
     ) -> Dict:
-        """Simplified evaluation function for refinement iterations"""
+        """
+        Simplified evaluation function for refinement iterations.
+
+        Performs the same evaluation as the main pipeline but optimized for
+        use during iterative refinement.
+
+        Parameters
+        ----------
+        prompts : Dict
+            Dictionary containing actor_prompt and critic_prompt.
+        test_data : Dict
+            Dictionary containing test_data array and num_test_pairs.
+        scenario_details : str
+            The original scenario description.
+        golden_example : Dict
+            Golden prompt example for comparison.
+        golden_conversation : Dict
+            Golden conversation example for comparison.
+        selected_preview : Optional[Dict], default=None
+            Optional preview data used for generation.
+
+        Returns
+        -------
+        Dict
+            Evaluation results including:
+            - evaluation_success: Whether evaluation completed
+            - actor_prompt_evaluation: Actor prompt quality metrics
+            - critic_prompt_evaluation: Critic prompt quality metrics
+            - character_consistency_evaluation: Character consistency scores
+            - test_data_evaluation: Test data quality metrics
+            - critical_issues: List of critical problems
+            - overall_quality_summary: Aggregated quality summary
+            - refinement_required: Whether additional refinement is needed
+        """
         # Direct evaluation calls (same as main pipeline)
-        actor_eval = evaluate_actor_prompt(prompts["actor_prompt"], scenario_details, golden_example, selected_preview)
-        critic_eval = evaluate_critic_prompt(
+        actor_eval = await evaluate_actor_prompt(prompts["actor_prompt"], scenario_details, golden_example, selected_preview)
+        critic_eval = await evaluate_critic_prompt(
             prompts["critic_prompt"],
             prompts["actor_prompt"],
             scenario_details,
             golden_example,
             selected_preview,
         )
-        char_eval = evaluate_character_consistency(test_data["test_data"], prompts["actor_prompt"], scenario_details)
-        test_eval = evaluate_test_data_quality(
+        char_eval = await evaluate_character_consistency(test_data["test_data"], prompts["actor_prompt"], scenario_details)
+        test_eval = await evaluate_test_data_quality(
             test_data["test_data"],
             prompts["actor_prompt"],
             scenario_details,
@@ -288,7 +360,21 @@ class SimulationPipeline:
         return evaluation_results
 
     def _save_results(self, scenario_name: str, results: Dict):
-        """Optional local result saving (debug only)"""
+        """
+        Optional local result saving (debug only).
+
+        Parameters
+        ----------
+        scenario_name : str
+            Name of the scenario for file naming.
+        results : Dict
+            Complete pipeline results to save.
+
+        Notes
+        -----
+        Saves results to outputs/simulations/{scenario_name}_results.json.
+        Errors during saving are logged but do not raise exceptions.
+        """
         try:
             output_path = f"outputs/simulations/{scenario_name}_results.json"
             with open(output_path, "w", encoding="utf-8") as f:

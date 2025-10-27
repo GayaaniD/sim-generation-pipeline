@@ -1,7 +1,7 @@
 [project]
 name = "hirednow-sim-creation"
 version = "0.1.0"
-description = "Add your description here"
+description = "FastAPI-based simulation creation system for generating and refining conversational AI simulations"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -10,13 +10,13 @@ dependencies = [
     "colorama>=0.4.6",
     "fastapi>=0.119.0",
     "openai>=1.109.1",
-    "psycopg2-binary>=2.9.11",
     "pydantic>=2.11.9",
     "pydantic-settings>=2.11.0",
     "python-dotenv>=1.1.1",
     "rich>=14.2.0",
     "sqlalchemy>=2.0.44",
     "structlog>=25.4.0",
+    "tenacity>=9.1.2",
     "uvicorn>=0.37.0",
 ]
 

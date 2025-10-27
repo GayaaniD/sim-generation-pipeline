@@ -1,28 +1,50 @@
+"""
+Quality evaluation module for simulation prompts and test data.
+
+Provides functions to evaluate actor prompts, critic prompts,
+character consistency, and test data quality using LLM-based evaluation.
+"""
+
 import json
 from typing import Dict, List, Optional
 
-from dotenv import load_dotenv
-from openai import OpenAI
-
 from hirednow_self_serve.config.logging import get_logger
 from hirednow_self_serve.utils.helpers import extract_character_info
-
-load_dotenv()
-client = OpenAI()
+from hirednow_self_serve.utils.llm_client import create_chat_completion
 
 logger = get_logger(__name__)
 
 
-def evaluate_actor_prompt(
+async def evaluate_actor_prompt(
     actor_prompt: str,
     scenario_details: str,
     golden_example: Dict,
     selected_preview: Optional[Dict] = None,
 ) -> Dict:
     """
-    Evaluate Actor Prompt Quality using:
-    1. Golden Examples as quality/structure benchmarks
-    2. Selected Preview for content relevance (if provided)
+    Evaluate Actor Prompt Quality using golden examples and preview alignment.
+
+    Assesses both structural quality (comparing to golden examples) and
+    content relevance (matching to selected preview requirements).
+
+    Parameters
+    ----------
+    actor_prompt : str
+        The actor prompt to evaluate.
+    scenario_details : str
+        The scenario description for context.
+    golden_example : Dict
+        Golden example containing reference scenario and prompts.
+    selected_preview : Optional[Dict], default=None
+        Selected preview for content relevance checking.
+
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether evaluation completed successfully
+        - evaluation: Quality scores and feedback for various dimensions
+        - error: Error message if evaluation failed
     """
 
     golden_pattern = ""
@@ -142,7 +164,7 @@ def evaluate_actor_prompt(
     CRITICAL: Scores must be 1-10 scale, NOT percentage!
     """
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -170,7 +192,7 @@ def evaluate_actor_prompt(
         return {"success": False, "evaluation": None, "error": str(e)}
 
 
-def evaluate_critic_prompt(
+async def evaluate_critic_prompt(
     critic_prompt: str,
     actor_prompt: str,
     scenario_details: str,
@@ -344,7 +366,7 @@ def evaluate_critic_prompt(
     """
 
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -372,11 +394,11 @@ def evaluate_critic_prompt(
         return {"success": False, "evaluation": None, "error": str(e)}
 
 
-def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, scenario_details: str) -> Dict:
+async def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, scenario_details: str) -> Dict:
     """CRITICAL: Evaluate Character Consistency across test conversation"""
 
     # Extract character info using LLM
-    character_extraction = extract_character_info(actor_prompt)
+    character_extraction = await extract_character_info(actor_prompt)
     character_info = character_extraction["character_info"]
 
     character_name = character_info["character_name"]
@@ -435,7 +457,7 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
     """
 
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -463,7 +485,7 @@ def evaluate_character_consistency(test_data: List[Dict], actor_prompt: str, sce
         return {"success": False, "evaluation": None, "error": str(e)}
 
 
-def evaluate_test_data_quality(
+async def evaluate_test_data_quality(
     test_data: List[Dict],
     actor_prompt: str,
     scenario_details: str,
@@ -601,7 +623,7 @@ def evaluate_test_data_quality(
     """
 
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {

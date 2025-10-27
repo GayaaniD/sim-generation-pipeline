@@ -16,23 +16,29 @@ async def save_pipeline_result(pipeline_result: Dict) -> Dict:
     """
     Save pipeline-generated simulation as version 1.
 
-    Args:
-        pipeline_result: Complete pipeline output from pipeline.py final_simulation:
-            {
-                "simulation_id": str,
-                "scenario": str,
-                "selected_preview": dict or None,
-                "actor_prompt": str,
-                "critic_prompt": str,
-                "test_data": list,
-                "quality_metrics": dict,
-                "ready_for_production": bool,
-                "iterations_completed": int,
-                "creation_timestamp": str
-            }
+    Parameters
+    ----------
+    pipeline_result : Dict
+        Complete pipeline output from pipeline.py final_simulation containing:
+        - simulation_id: Unique identifier
+        - scenario: Scenario description
+        - selected_preview: Preview data or None
+        - actor_prompt: Actor prompt text
+        - critic_prompt: Critic prompt text
+        - test_data: List of conversation pairs
+        - quality_metrics: Quality evaluation results
+        - ready_for_production: Production readiness flag
+        - iterations_completed: Number of refinement iterations
+        - creation_timestamp: ISO timestamp
 
-    Returns:
-        {"success": bool, "simulation_id": str, "version": int, "error": str}
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether save succeeded
+        - simulation_id: The simulation identifier
+        - version: Version number (always 1 for pipeline results)
+        - error: Error message if save failed
     """
     simulation_id = pipeline_result.get("simulation_id")
 
@@ -63,30 +69,26 @@ async def save_pipeline_result(pipeline_result: Dict) -> Dict:
             async with connection.transaction():
                 row = await connection.fetchrow(
                     """
-                    INSERT INTO sim_pipeline_results (
-                        simulation_id,
-                        version,
-                        source_type,
-                        scenario_details,
-                        selected_preview,
-                        actor_prompt,
-                        critic_prompt,
-                        test_data,
-                        quality_metrics,
-                        ready_for_production,
-                        pipeline_iterations_completed,
-                        is_latest_version,
-                        parent_version,
-                        pipeline_execution_time
-                    )
-                    VALUES (
-                        $1, 1, 'pipeline',
-                        $2, $3,
-                        $4, $5, $6,
-                        $7, $8,
-                        $9, TRUE,
-                        NULL, $10
-                    )
+                    INSERT INTO sim_pipeline_results (simulation_id,
+                                                      version,
+                                                      source_type,
+                                                      scenario_details,
+                                                      selected_preview,
+                                                      actor_prompt,
+                                                      critic_prompt,
+                                                      test_data,
+                                                      quality_metrics,
+                                                      ready_for_production,
+                                                      pipeline_iterations_completed,
+                                                      is_latest_version,
+                                                      parent_version,
+                                                      pipeline_execution_time)
+                    VALUES ($1, 1, 'pipeline',
+                            $2, $3,
+                            $4, $5, $6,
+                            $7, $8,
+                            $9, TRUE,
+                            NULL, $10)
                     ON CONFLICT (simulation_id, version) DO UPDATE
                         SET updated_at = NOW()
                     RETURNING version;
@@ -119,21 +121,27 @@ async def save_pipeline_result(pipeline_result: Dict) -> Dict:
 async def get_simulation_for_chat(simulation_id: str) -> Optional[Dict]:
     """
     Get only the components needed for chat refinement.
+
     Lighter weight than get_simulation() - doesn't return metadata.
+    Returns the latest version of the simulation.
 
-    Args:
-        simulation_id: Unique simulation identifier
+    Parameters
+    ----------
+    simulation_id : str
+        Unique simulation identifier.
 
-    Returns:
-        Dict with only chat-relevant fields:
-            - simulation_id
-            - version
-            - scenario
-            - selected_preview
-            - actor_prompt
-            - critic_prompt
-            - test_data
-            - source_type
+    Returns
+    -------
+    Optional[Dict]
+        Dictionary with chat-relevant fields if found, None otherwise:
+        - simulation_id: The simulation identifier
+        - version: Current version number
+        - scenario: Scenario description
+        - selected_preview: Preview data
+        - actor_prompt: Actor prompt text
+        - critic_prompt: Critic prompt text
+        - test_data: Conversation pairs
+        - source_type: Origin ("pipeline" or "chat_refinement")
     """
     pool = await DatabasePool.get_pool()
     if pool is None:
@@ -143,15 +151,14 @@ async def get_simulation_for_chat(simulation_id: str) -> Optional[Dict]:
         async with pool.acquire() as connection:
             row = await connection.fetchrow(
                 """
-                SELECT
-                    simulation_id,
-                    version,
-                    scenario_details,
-                    selected_preview,
-                    actor_prompt,
-                    critic_prompt,
-                    test_data,
-                    source_type
+                SELECT simulation_id,
+                       version,
+                       scenario_details,
+                       selected_preview,
+                       actor_prompt,
+                       critic_prompt,
+                       test_data,
+                       source_type
                 FROM sim_pipeline_results
                 WHERE simulation_id = $1
                   AND is_latest_version = TRUE;
@@ -246,28 +253,24 @@ async def save_chat_refinement(
 
                 await connection.execute(
                     """
-                    INSERT INTO sim_pipeline_results (
-                        simulation_id,
-                        version,
-                        source_type,
-                        scenario_details,
-                        selected_preview,
-                        actor_prompt,
-                        critic_prompt,
-                        test_data,
-                        user_feedback,
-                        changes_summary,
-                        components_modified,
-                        is_latest_version,
-                        parent_version
-                    )
-                    VALUES (
-                        $1, $2, 'chat_refinement',
-                        $3, $4,
-                        $5, $6, $7,
-                        $8, $9, $10,
-                        TRUE, $11
-                    );
+                    INSERT INTO sim_pipeline_results (simulation_id,
+                                                      version,
+                                                      source_type,
+                                                      scenario_details,
+                                                      selected_preview,
+                                                      actor_prompt,
+                                                      critic_prompt,
+                                                      test_data,
+                                                      user_feedback,
+                                                      changes_summary,
+                                                      components_modified,
+                                                      is_latest_version,
+                                                      parent_version)
+                    VALUES ($1, $2, 'chat_refinement',
+                            $3, $4,
+                            $5, $6, $7,
+                            $8, $9, $10,
+                            TRUE, $11);
                     """,
                     simulation_id,
                     new_version,

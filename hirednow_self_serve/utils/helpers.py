@@ -1,20 +1,36 @@
+"""
+Helper utilities for simulation processing.
+
+Provides functions to extract character information from actor prompts
+using LLM-based analysis.
+"""
+
 import json
 from typing import Dict
 
-from dotenv import load_dotenv
-from openai import OpenAI
-
 from hirednow_self_serve.config.logging import get_logger
-
-load_dotenv()
-client = OpenAI()
+from hirednow_self_serve.utils.llm_client import create_chat_completion
 
 logger = get_logger(__name__)
 
 
-# HELPER FUNCTIONS FOR EXTRACTING CHARACTERS INVOLVED IN THE SCENARIO
-def extract_character_info(actor_prompt: str) -> Dict:
-    """Extract character name and role from actor prompt using LLM"""
+async def extract_character_info(actor_prompt: str) -> Dict:
+    """
+    Extract character name and role from actor prompt using LLM.
+
+    Parameters
+    ----------
+    actor_prompt : str
+        The actor prompt containing character information.
+
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether extraction succeeded
+        - character_info: Extracted character details (name, role, company, summary)
+        - error: Error message if extraction failed
+    """
 
     logger.info("Extracting character information...")
 
@@ -40,7 +56,7 @@ def extract_character_info(actor_prompt: str) -> Dict:
     """
 
     try:
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {

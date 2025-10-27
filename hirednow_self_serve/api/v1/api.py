@@ -1,3 +1,10 @@
+"""
+API v1 router aggregation.
+
+Aggregates all v1 API routers and provides a single entry point
+for the versioned API endpoints.
+"""
+
 from fastapi import APIRouter
 
 from hirednow_self_serve.api.v1 import sim

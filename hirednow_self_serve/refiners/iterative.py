@@ -1,20 +1,46 @@
+"""
+Iterative refinement system for simulation prompts and test data.
+
+Provides functions to extract refinement feedback from evaluations
+and iteratively improve simulation components through multiple rounds
+of refinement and re-evaluation.
+"""
+
 import json
+import logging
 from typing import Dict, List, Optional
 
-from dotenv import load_dotenv
-from openai import OpenAI
-
 from hirednow_self_serve.config.logging import get_logger
-
-load_dotenv()
-client = OpenAI()
+from hirednow_self_serve.utils.llm_client import create_chat_completion
 
 logger = get_logger(__name__)
 
 
 # REFINEMENT SYSTEM FOR SIMULATION PROMPTS AND TEST DATA
 def extract_refinement_feedback(evaluation_results: Dict) -> Dict:
-    """Extract structured feedback for each component needing refinement"""
+    """
+    Extract structured feedback for each component needing refinement.
+
+    Analyzes evaluation results to identify which components (actor prompt,
+    critic prompt, test data) need refinement and extracts specific issues
+    and improvement suggestions for each.
+
+    Parameters
+    ----------
+    evaluation_results : Dict
+        Complete evaluation results from quality assessment.
+
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - actor_prompt_needs_refinement: Boolean flag
+        - critic_prompt_needs_refinement: Boolean flag
+        - test_data_needs_refinement: Boolean flag
+        - actor_feedback: Detailed feedback for actor prompt
+        - critic_feedback: Detailed feedback for critic prompt
+        - test_data_feedback: Detailed feedback for test data
+    """
     refinement_feedback = {
         "actor_prompt_needs_refinement": False,
         "critic_prompt_needs_refinement": False,
@@ -95,7 +121,7 @@ def extract_refinement_feedback(evaluation_results: Dict) -> Dict:
 ## Refinement functions for Actor / Critic / Test Data ##
 
 
-def refine_actor_prompt(
+async def refine_actor_prompt(
     actor_prompt: str,
     scenario_details: str,
     feedback: Dict,
@@ -103,6 +129,25 @@ def refine_actor_prompt(
 ) -> Dict:
     """
     Refine Actor Prompt based on evaluation feedback and preview requirements.
+
+    Parameters
+    ----------
+    actor_prompt : str
+        Current actor prompt to refine.
+    scenario_details : str
+        The scenario description for context.
+    feedback : Dict
+        Structured feedback from evaluation containing issues and suggestions.
+    selected_preview : Optional[Dict], default=None
+        Selected preview to ensure content alignment.
+
+    Returns
+    -------
+    Dict
+        Dictionary containing:
+        - success: Whether refinement succeeded
+        - refined_prompt: Improved actor prompt
+        - error: Error message if refinement failed
     """
 
     try:
@@ -166,7 +211,7 @@ def refine_actor_prompt(
         Return ONLY the refined actor prompt text, no commentary or formatting.
         """
 
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -185,7 +230,7 @@ def refine_actor_prompt(
         return {"success": False, "refined_prompt": actor_prompt, "error": str(e)}
 
 
-def refine_critic_prompt(
+async def refine_critic_prompt(
     critic_prompt: str,
     actor_prompt: str,
     scenario_details: str,
@@ -246,7 +291,7 @@ def refine_critic_prompt(
         Return ONLY the refined critic prompt text, no commentary.
         """
 
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -265,7 +310,7 @@ def refine_critic_prompt(
         return {"success": False, "refined_prompt": critic_prompt, "error": str(e)}
 
 
-def refine_test_data(
+async def refine_test_data(
     test_data: List[Dict],
     actor_prompt: str,
     scenario_details: str,
@@ -343,7 +388,7 @@ def refine_test_data(
         ]
         """
 
-        response = client.chat.completions.create(
+        response = await create_chat_completion(
             model="gpt-4o",
             messages=[
                 {
@@ -376,7 +421,7 @@ def refine_test_data(
         return {"success": False, "refined_conversation": test_data, "error": str(e)}
 
 
-def execute_refinement_process(
+async def execute_refinement_process(
     prompts: Dict,
     test_data: Dict,
     evaluation_results: Dict,
@@ -428,7 +473,7 @@ def execute_refinement_process(
         # Refine Actor Prompt if needed
         if feedback["actor_prompt_needs_refinement"]:
             logger.info(f"Refining Actor Prompt (Score: {feedback['actor_feedback']['current_score']}/10)")
-            actor_refinement = refine_actor_prompt(
+            actor_refinement = await refine_actor_prompt(
                 current_prompts["actor_prompt"],
                 scenario_details,
                 feedback["actor_feedback"],
@@ -445,7 +490,7 @@ def execute_refinement_process(
         # Refine Critic Prompt if needed
         if feedback["critic_prompt_needs_refinement"]:
             logger.info(f"Refining Critic Prompt (Score: {feedback['critic_feedback']['current_score']}/10)")
-            critic_refinement = refine_critic_prompt(
+            critic_refinement = await refine_critic_prompt(
                 current_prompts["critic_prompt"],
                 current_prompts["actor_prompt"],
                 scenario_details,
@@ -466,7 +511,7 @@ def execute_refinement_process(
                 f"Refining Test Data (Character: {feedback['test_data_feedback']['character_consistency_score']}/10, "
                 f"Data: {feedback['test_data_feedback']['test_data_score']}/10)"
             )
-            test_data_refinement = refine_test_data(
+            test_data_refinement = await refine_test_data(
                 current_test_data["test_data"],
                 current_prompts["actor_prompt"],
                 scenario_details,
@@ -484,7 +529,7 @@ def execute_refinement_process(
 
         # Re-evaluate after refinement
         logger.info("Re-evaluating after refinement...")
-        current_evaluation = evaluate_func(
+        current_evaluation = await evaluate_func(
             current_prompts,
             current_test_data,
             scenario_details,
