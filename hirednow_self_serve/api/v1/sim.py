@@ -81,7 +81,6 @@ class SimulationResponse(BaseModel):
 class ChatRefinementRequest(BaseModel):
     """Simple chat refinement request"""
 
-    simulation_id: str
     user_feedback: str = Field(..., description="User's refinement request")
 
 
@@ -105,7 +104,7 @@ async def _run_pipeline(scenario_details: str, selected_preview: Optional[Dict] 
 
 # API ENDPOINTS
 @router.post(
-    "/generate-previews",
+    "/previews",
     response_model=PreviewGenerationResponse,
     summary="Generate three scenario previews from base scenario",
 )
@@ -153,13 +152,17 @@ async def generate_scenario_previews(
 
 
 @router.post(
-    "/generate-sim-from-preview",
+    "/previews/{preview_id}/generate",
     response_model=SimulationResponse,
     summary="Create a simulation from scenario detail with optional preview",
 )
-async def create_simulation_from_text(payload: SimulationRequest) -> SimulationResponse:
+async def create_simulation_from_text(preview_id: str, payload: SimulationRequest) -> SimulationResponse:
     """
     Run the simulation pipeline using scenario details.
+
+    The preview_id path parameter is used for API organization. The actual preview data
+    is passed in the request body (selected_preview field). Use preview_id='none' when
+    generating directly without a preview.
     """
     logger.info("Simulation request received")
     start_time = time.perf_counter()
@@ -204,30 +207,33 @@ async def create_simulation_from_text(payload: SimulationRequest) -> SimulationR
 
 
 @router.post(
-    "/refine",
+    "/{simulation_id}/refine",
     response_model=ChatRefinementResponse,
     summary="Refine simulation with user feedback",
 )
 async def refine_simulation_chat(
+    simulation_id: str,
     payload: ChatRefinementRequest,
 ) -> ChatRefinementResponse:
     """
-    Example: {"simulation_id": "sim_123", "user_feedback": "Make actor more confident"}
+    Refine a simulation based on user feedback.
+
+    Example request body: {"user_feedback": "Make actor more confident"}
     """
 
-    logger.info(f"Refining {payload.simulation_id}")
+    logger.info(f"Refining {simulation_id}")
     start_time = time.perf_counter()
 
     try:
         # 1. Load from DB
-        current_simulation = await get_simulation_for_chat(payload.simulation_id)
+        current_simulation = await get_simulation_for_chat(simulation_id)
         if not current_simulation:
-            raise HTTPException(404, f"Simulation not found: {payload.simulation_id}")
+            raise HTTPException(404, f"Simulation not found: {simulation_id}")
 
         # 2. Refine (ONE LLM call)
         result = await run_in_threadpool(
             execute_chat_refinement,
-            payload.simulation_id,
+            simulation_id,
             payload.user_feedback,
             current_simulation,
         )
@@ -240,7 +246,7 @@ async def refine_simulation_chat(
         # 3. Save to DB
         updated_sim = result["updated_simulation"]
         db_save_result = await save_chat_refinement(
-            simulation_id=payload.simulation_id,
+            simulation_id=simulation_id,
             refined_components={
                 "actor_prompt": updated_sim["actor_prompt"],
                 "critic_prompt": updated_sim["critic_prompt"],
@@ -260,7 +266,7 @@ async def refine_simulation_chat(
         # 4. Return result
         return ChatRefinementResponse(
             updated_simulation={
-                "simulation_id": payload.simulation_id,
+                "simulation_id": simulation_id,
                 "actor_prompt": updated_sim["actor_prompt"],
                 "critic_prompt": updated_sim["critic_prompt"],
                 "test_data": updated_sim["test_data"],
