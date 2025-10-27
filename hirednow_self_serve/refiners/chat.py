@@ -43,6 +43,8 @@ def execute_chat_refinement(simulation_id: str, user_feedback: str, current_simu
     # Build preview context if available
     preview_context = ""
     if selected_preview:
+        if isinstance(selected_preview, str):
+            selected_preview = json.loads(selected_preview)
         preview_context = f"""
         PREVIEW CONTEXT (for reference):
         Title: {selected_preview.get("title", "")}
