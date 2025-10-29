@@ -7,8 +7,9 @@ for the versioned API endpoints.
 
 from fastapi import APIRouter
 
-from hirednow_self_serve.api.v1 import sim
+from hirednow_self_serve.api.v1 import chat, previews
 
 api_router = APIRouter()
 
-api_router.include_router(sim.router, prefix="/simulations", tags=["simulations"])
+api_router.include_router(previews.router, prefix="/previews", tags=["build"])
+api_router.include_router(chat.router, prefix="/chat", tags=["chat"])

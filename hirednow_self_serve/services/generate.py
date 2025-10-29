@@ -5,9 +5,8 @@ Provides functions to generate scenario previews, actor/critic prompts,
 and conversation test data using LLM APIs.
 """
 
-import asyncio
 import json
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from hirednow_self_serve.config.logging import get_logger
 from hirednow_self_serve.utils.llm_client import create_chat_completion
@@ -15,143 +14,8 @@ from hirednow_self_serve.utils.llm_client import create_chat_completion
 logger = get_logger(__name__)
 
 
-# PREVIEW GENERATION
-async def generate_single_preview(scenario_details: str, temperature: float, preview_id: str) -> Dict:
-    """
-    Generate a single scenario preview with specific temperature.
-
-    Parameters
-    ----------
-    scenario_details : str
-        Base scenario description from user.
-    temperature : float
-        GPT temperature for controlling randomness (0.5, 0.7, or 0.9).
-    preview_id : str
-        Unique identifier for this preview.
-
-    Returns
-    -------
-    Dict
-        Dictionary containing:
-        - success: Whether generation succeeded
-        - preview: Generated preview data (if successful)
-        - error: Error message (if failed)
-    """
-
-    PREVIEW_GENERATION_PROMPT = f"""
-You are an expert at creating diverse simulation scenario previews.
-
-Based on this scenario context: "{scenario_details}"
-
-Generate ONE complete, realistic simulation scenario preview.
-
-Return ONLY valid JSON in this exact format:
-{{
-    "title": "Proper Scenario title",
-    "description": "Complete scenario description suitable for previewing the simulation challenge.",
-    "skills_tested": ["skill1", "skill2", "skill3",...]
-}}
-
-Requirements:
-- Title should be clear and professional
-- Description should set up a realistic situation with a clear challenge
-- Include considerable amount of skill but make sure those are relevant to the scenario
-- Make it practical and actionable
-- No markdown formatting, just raw JSON
-
-Example for context "customer service training":
-{{
-    "title": "Handling an Upset Customer",
-    "description": "A customer approaches your counter visibly frustrated because they were charged an overdraft fee they believe is unfair. They're raising their voice and demanding an immediate refund while other customers are waiting in line. You need to de-escalate the situation, address their concern professionally, and maintain policy compliance.",
-    "skills_tested": ["Conflict resolution", "Empathy & active listening", "Policy adherence"]
-}}"
-"""
-
-    try:
-        response = await create_chat_completion(
-            model="gpt-4o",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are an expert scenario preview generator for professional simulations. Always respond with valid JSON only. Use standard ASCII punctuation.",
-                },
-                {"role": "user", "content": PREVIEW_GENERATION_PROMPT},
-            ],
-            temperature=temperature,
-        )
-
-        preview_text = response.choices[0].message.content.strip()
-
-        # Clean JSON formatting
-        if preview_text.startswith("```json"):
-            preview_text = preview_text[7:]
-        if preview_text.startswith("```"):
-            preview_text = preview_text[3:]
-        if preview_text.endswith("```"):
-            preview_text = preview_text[:-3]
-
-        preview_data = json.loads(preview_text.strip())
-
-        # Add preview_id
-        preview_data["preview_id"] = preview_id
-
-        return {"success": True, "preview": preview_data, "error": None}
-
-    except json.JSONDecodeError as e:
-        return {
-            "success": False,
-            "preview": None,
-            "error": f"JSON parsing error: {str(e)}",
-        }
-    except Exception as e:
-        return {"success": False, "preview": None, "error": str(e)}
-
-
-async def generate_previews_parallel(scenario_details: str) -> Dict:
-    """
-    Generate 3 diverse scenario previews in parallel using different temperatures.
-
-    Parameters
-    ----------
-    scenario_details : str
-        Base scenario description to generate previews from.
-
-    Returns
-    -------
-    Dict
-        Dictionary containing:
-        - success: Whether all previews were generated successfully
-        - previews: List of generated preview objects
-        - errors: List of any errors encountered
-    """
-    temperatures = [0.5, 0.7, 0.9]
-    preview_ids = ["preview_1", "preview_2", "preview_3"]
-
-    previews = []
-    errors = []
-
-    tasks = [generate_single_preview(scenario_details, temp, pid) for temp, pid in zip(temperatures, preview_ids)]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-
-    for result in results:
-        if isinstance(result, Exception):
-            errors.append(str(result))
-            continue
-        if result["success"]:
-            previews.append(result["preview"])
-        else:
-            errors.append(result["error"])
-
-    if not previews:
-        return {"success": False, "previews": [], "errors": errors}
-    if len(previews) < 3:
-        return {"success": False, "previews": previews, "errors": "Partial success"}
-
-    return {"success": True, "previews": previews, "errors": errors}
-
-
 # Prompt Generation : One-Shot Single Generation (WITH PREVIEW SUPPORT)
-async def generatePrompt(scenario_details: str, example: Dict = None, selected_preview: Optional[Dict] = None) -> dict:
+async def generate_prompt(scenario_details: str, example: Dict = None, selected_preview: Optional[Dict] = None) -> dict:
     """
     Generate actor and critic prompts with preview-aware instructions.
 
@@ -314,7 +178,7 @@ async def generatePrompt(scenario_details: str, example: Dict = None, selected_p
 
 
 # Test Data Generation : Single Example Learning
-async def generateTestData(
+async def generate_test_data(
     scenario_details: str,
     actor_prompt: str,
     example_conversation: Dict,
@@ -469,6 +333,15 @@ async def generateTestData(
             "num_pairs": len(conversation_pairs),
             "error": None,
         }
+
+    except json.JSONDecodeError as e:
+        return {
+            "method": "single_example_learning",
+            "success": False,
+            "conversation_pairs": [],
+            "num_pairs": 0,
+            "error": f"JSON parsing error: {str(e)}",
+        }
     except Exception as e:
         return {
             "method": "single_example_learning",
@@ -476,4 +349,121 @@ async def generateTestData(
             "conversation_pairs": [],
             "num_pairs": 0,
             "error": str(e),
+        }
+
+
+async def refine_prompts_with_feedback(
+    scenario_details: str,
+    actor_prompt: str,
+    critic_prompt: str,
+    user_feedback: str,
+    *,
+    selected_preview: Optional[Dict] = None,
+) -> Dict[str, Any]:
+    """Refine existing prompts using targeted user feedback."""
+
+    preview_context = ""
+    if selected_preview:
+        preview_context = (
+            "\nSELECTED PREVIEW CONTEXT:\n"
+            f"Title: {selected_preview.get('title', '')}\n"
+            f"Description: {selected_preview.get('description', '')}\n"
+            "Skills to Emphasize:\n" + "\n".join(f"- {skill}" for skill in selected_preview.get("skills_tested", []))
+        )
+
+    refinement_prompt = f"""
+You are an expert prompt editor. Improve the existing actor and critic prompts using the provided scenario and user feedback.
+
+SCENARIO DETAILS:
+{scenario_details}
+{preview_context}
+
+CURRENT ACTOR PROMPT:
+{actor_prompt}
+
+CURRENT CRITIC PROMPT:
+{critic_prompt}
+
+USER FEEDBACK:
+"{user_feedback}"
+
+TASK:
+- Update ONLY the actor and critic prompts as needed to satisfy the feedback.
+- Maintain consistency with the scenario and preview skills.
+- If a prompt does not need changes, return it unchanged.
+- Provide a concise summary of the updates you made.
+
+Respond with VALID JSON exactly in this format:
+{{
+  "actor_prompt": "...",
+  "critic_prompt": "...",
+  "changes_made": {{
+    "components_modified": ["actor_prompt", "critic_prompt"],
+    "change_summary": "...",
+    "specific_changes": {{
+      "actor_prompt": "...",
+      "critic_prompt": "..."
+    }}
+  }}
+}}
+
+Use ASCII characters only. Always include both prompts and the change metadata.
+"""
+
+    try:
+        response = await create_chat_completion(
+            model="gpt-4o",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You refine paired prompts for simulations. Return strict JSON with the updated prompts and a clear summary of changes."
+                    ),
+                },
+                {"role": "user", "content": refinement_prompt},
+            ],
+            temperature=0.4,
+        )
+
+        message_content = response.choices[0].message.content.strip()
+        if message_content.startswith("```json"):
+            message_content = message_content[7:]
+        if message_content.startswith("```"):
+            message_content = message_content[3:]
+        if message_content.endswith("```"):
+            message_content = message_content[:-3]
+
+        parsed = json.loads(message_content.strip())
+
+        actor_result = parsed.get("actor_prompt", "").strip()
+        critic_result = parsed.get("critic_prompt", "").strip()
+        if not actor_result or not critic_result:
+            raise ValueError("Refinement response missing prompts")
+
+        changes_made = parsed.get("changes_made") or {}
+
+        return {
+            "success": True,
+            "actor_prompt": actor_result,
+            "critic_prompt": critic_result,
+            "changes_made": changes_made,
+        }
+
+    except json.JSONDecodeError as exc:
+        logger.exception("Failed to decode prompt refinement JSON")
+        return {
+            "success": False,
+            "actor_prompt": actor_prompt,
+            "critic_prompt": critic_prompt,
+            "changes_made": {},
+            "error": f"JSON parsing error: {exc}",
+        }
+    except Exception as exc:  # pragma: no cover - defensive logging
+        logger.exception("Prompt refinement failed")
+        return {
+            "success": False,
+            "actor_prompt": actor_prompt,
+            "critic_prompt": critic_prompt,
+            "changes_made": {},
+            "error": str(exc),
         }

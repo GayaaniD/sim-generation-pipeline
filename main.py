@@ -10,6 +10,7 @@ import uvicorn
 
 from app import app
 from hirednow_self_serve.config.settings import get_settings
+from reset import reset_schema
 
 
 def main() -> None:
@@ -36,6 +37,8 @@ def main() -> None:
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "4000"))
     reload = os.getenv("DEV_MODE", "false").lower() in ("true", "1", "yes")
+
+    reset_schema()
     uvicorn.run(app, host=host, port=port, reload=reload)
 
 

@@ -31,6 +31,17 @@ _VALID_ENVS: Mapping[str, EnvironmentName] = {
 }
 
 
+def get_log_level(environment: str = "local") -> str:
+    """
+    Resolve the log level for the given environment using configured defaults.
+    """
+    try:
+        level_map = get_settings().log_levels
+    except Exception:
+        level_map = {}
+    return level_map.get(environment.lower(), "INFO")
+
+
 def _normalize_env(env: Optional[str]) -> EnvironmentName:
     if not env:
         return "local"

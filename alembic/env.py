@@ -1,8 +1,5 @@
-import os
-from logging.config import fileConfig
-
 import sqlalchemy
-from sqlalchemy import URL, engine_from_config, pool
+from sqlalchemy import URL
 
 from alembic import context
 from hirednow_self_serve.config.settings import get_settings
